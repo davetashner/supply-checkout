@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "upcoming",
+      "notes": [],
+      "skip": {
+        "858": "Behind the scenes: billing moves from Stripe's test mode to live payments; the app's screens don't change"
+      }
+    },
+    {
       "version": "1.23.0",
       "date": "2026-10-30",
       "notes": [

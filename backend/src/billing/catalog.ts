@@ -3,18 +3,18 @@
 // this file, and the billing function finds each price by its lookup key at
 // runtime, so no price ID is ever written down here or in the app.
 //
-// PROVISIONAL, pending supply-checkout-akz (subscription tiers and pricing):
-// this is ADR 0009's starting proposal. Starter is $9 a month including 3
+// Decided (supply-checkout-akz, 2026-12-05): ADR 0009's proposal, kept as is.
+// Starter is $9 a month including 3
 // seats, then $3 for each extra seat; annual is 2 months free ($90 a year
 // including 3 seats, then $30 a seat); every team gets a 14-day trial without
-// a card. When akz settles the tiers, change this file and rerun the script
+// a card. To change a price, change this file and rerun the script
 // (docs/infrastructure.md, "Billing"): a price whose amounts change gets a new
 // Stripe price that takes over the lookup key, and the old one is archived.
 //
 // No imports, so the script and the Lambda share it as it is.
 
-/** Why this catalog isn't final. The script prints it on every run. */
-export const CATALOG_STATUS = "Provisional: ADR 0009's proposal, pending supply-checkout-akz (subscription tiers and pricing).";
+/** Where this catalog's prices were decided. The script prints it on every run. */
+export const CATALOG_STATUS = "Decided: ADR 0009's proposal, confirmed in supply-checkout-akz (2026-12-05).";
 
 export type BillingInterval = "month" | "year";
 export const BILLING_INTERVALS: readonly BillingInterval[] = ["month", "year"];
