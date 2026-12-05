@@ -181,8 +181,6 @@ tags:
       Subscriptions through Stripe (ADR 0009, ADR 0013). Owners start Stripe
       Checkout for their team; Stripe's webhook, through a queue, turns what
       they buy into the team's plan, seats and status, which `GET /me` shows.
-      The prices are provisional until the pricing decision
-      (supply-checkout-akz).
   - name: auth
     description: Sign-in sessions for the web app, with the refresh token in an HttpOnly cookie.
   - name: ops
@@ -632,7 +630,7 @@ paths:
         reads a UTC day from all their trial teams
         (`RECEIPT_TRIAL_READS_PER_USER_PER_DAY`); past any, 429 `rate_limited` with
         Retry-After, the seconds until the window ends. Then against the
-        team's allowance (provisional until pricing is decided): 200 a UTC
+        team's allowance: 200 a UTC
         month while it pays or has a live comp
         (`RECEIPTS_PER_TEAM_PER_MONTH`), and 25 in all for a trial
         (`RECEIPTS_PER_TRIAL`), which doesn't reset each month; past it, 429
@@ -2029,8 +2027,7 @@ paths:
         `billing=canceled`). The page expires after 24 hours (Stripe's default).
 
         Plans: `starter` (`month` or `year`): $9 a month including 3 seats,
-        then $3 a seat; a year is 10 months' price. Provisional until
-        supply-checkout-akz. The seat quantity isn't sent: it's the team's
+        then $3 a seat; a year is 10 months' price. The seat quantity isn't sent: it's the team's
         billed members when the page is made (owners and editors; viewers
         are free), at least 1, and the billing worker keeps it in step with
         the members afterwards.
@@ -3786,7 +3783,7 @@ components:
         photoUrl: { type: [string, "null"], format: uri, description: "A presigned URL for their profile photo, good for an hour, or null (as in `listPhotos`)." }
     ReceiptUsage:
       type: object
-      description: The team's receipt reads against its allowance (provisional until pricing is decided).
+      description: The team's receipt reads against its allowance.
       required: [period, month, used, limit, remaining]
       properties:
         period:

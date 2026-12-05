@@ -8,7 +8,7 @@ The bead asks for tests against "a preview or staging stack, with real Cognito t
 
 - **There's nothing to promote.** By the time the suite runs, the release is already live for the pilot (House Finch) and everyone else. "Blocks promotion" becomes "marks the release bad and tells us", and, for a critical journey, starts the rollback path ([When the suite fails](#when-the-suite-fails)).
 - **Every test is real traffic in the real account.** Test users, teams and emails share Cognito, the table, SES, Stripe and the alarms with customers. They must be fenced off from metrics, billing, the pilot's data and the core canary, and must leave nothing behind.
-- **Stripe test mode exists only until go-live.** Prod runs on the Stripe sandbox today (`stripeMode` is `test`, [Billing](infrastructure.md#billing)); once `supply-checkout-dri` switches it to live, prod has no test mode and no test clocks.
+- **Stripe test mode exists only until go-live.** Prod ran on the Stripe sandbox until `supply-checkout-8jc.49` set `stripeMode` to `live` ([Billing](infrastructure.md#billing)); since then prod has no test mode and no test clocks.
 - **The runner holds prod credentials.** Test users' passwords and a two-step secret live in GitHub, and the suite needs a little AWS access. That's an auth and prod change, and gets the security review in [Credentials and secrets](#credentials-and-secrets).
 
 The bead's acceptance criteria should be rewritten to match (owner decision 1).

@@ -188,8 +188,8 @@ describe("stripeErrorFields", () => {
 });
 
 describe("the catalog", () => {
-  it("is marked provisional pending the pricing decision", () => {
-    expect(CATALOG.status).toContain("Provisional");
+  it("says where its prices were decided", () => {
+    expect(CATALOG.status).toContain("supply-checkout-akz");
     expect(CATALOG.status).toContain("supply-checkout-akz");
   });
 

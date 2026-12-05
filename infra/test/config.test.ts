@@ -142,6 +142,12 @@ describe("Stripe mode and secret", () => {
     expect(() => configFromContext(context({ stripeMode: "sandbox" }), {})).toThrow("stripeMode must be test or live");
   });
 
+  it("deploys prod in live mode: cdk.json's context, which bin/app.ts reads, says live (supply-checkout-8jc.49)", () => {
+    const cdkContext = JSON.parse(readFileSync(new URL("../cdk.json", import.meta.url), "utf8")).context as Record<string, unknown>;
+    expect(cdkContext.envName).toBe("prod");
+    expect(configFromContext(context(cdkContext), {}).stripeMode).toBe("live");
+  });
+
   it("names exactly one secret: the environment's key for the mode, with Secrets Manager's six-character suffix", () => {
     const where = { partition: "aws", region: EAST, account: "${AWS::AccountId}" };
     expect(stripeSecretArn(where, "prod", "test")).toBe(`arn:aws:secretsmanager:${EAST}:\${AWS::AccountId}:secret:supply-checkout/prod/stripe/test-secret-key-??????`);
