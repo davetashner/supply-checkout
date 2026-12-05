@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.24.0](https://github.com/davetashner/supply-checkout/compare/v1.23.1...v1.24.0) (2026-12-05)
+
+
+### Features
+
+* switch prod billing to Stripe live mode ([#858](https://github.com/davetashner/supply-checkout/issues/858)) ([5a25379](https://github.com/davetashner/supply-checkout/commit/5a2537924a52d25bc1ab3341c8f5c99b7f5617b5))
+
+
+### Bug Fixes
+
+* **deps:** patch cross-spawn GHSA-ghv9-86vm-4v8m in all three packages ([#859](https://github.com/davetashner/supply-checkout/issues/859)) ([4ddd437](https://github.com/davetashner/supply-checkout/commit/4ddd437d5975bc3beeb92428cf25c3ee93845c95))
+
 ## [1.23.1](https://github.com/davetashner/supply-checkout/compare/v1.23.0...v1.23.1) (2026-11-25)
 
 
