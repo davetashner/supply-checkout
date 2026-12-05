@@ -190,7 +190,7 @@ describe("stripeErrorFields", () => {
 describe("the catalog", () => {
   it("says where its prices were decided", () => {
     expect(CATALOG.status).toContain("supply-checkout-akz");
-    expect(CATALOG.status).toContain("supply-checkout-akz");
+    expect(CATALOG.status).not.toContain("Provisional");
   });
 
   it("sells Starter monthly and annually, as ADR 0009 proposes: $9 with 3 seats, $3 a seat, a year for 10 months", () => {
