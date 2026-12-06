@@ -113,7 +113,7 @@ export interface TeamLapseDeps {
   readonly db: Db;
   readonly obs: Observability;
   readonly mailer: Mailer;
-  /** The Stripe client, read from Secrets Manager the first time a team needs it. */
+  /** The Stripe client, read from SSM Parameter Store the first time a team needs it. */
   readonly stripe: () => Promise<LapseStripe>;
   readonly now?: () => number;
   /** A number in [0, 1) for where in the list a run starts (Math.random). */

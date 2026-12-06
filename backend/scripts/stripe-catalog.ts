@@ -5,8 +5,8 @@
 //
 //   npm run stripe-catalog -- --profile supply-prod --region <region> [--env prod] [--live] [--apply]
 //
-// It reads the Stripe secret key from Secrets Manager
-// (supply-checkout/<env>/stripe/test-secret-key, or live-secret-key with
+// It reads the Stripe secret key from SSM Parameter Store
+// (the SecureString /supply-checkout/<env>/stripe/test-secret-key, or live-secret-key with
 // --live) and refuses a key of the other mode, so it can only touch the live
 // account when asked to. The key is never printed or logged.
 //
@@ -29,14 +29,14 @@ import { pathToFileURL } from "node:url";
 import { defaultProvider } from "@aws-sdk/credential-provider-node";
 import { type Catalog, CATALOG, type CatalogPlan, type CatalogPrice } from "../src/billing/catalog.js";
 import { isOurPortal, PORTAL_VARIANTS, portalConfiguration, type PortalConfigurationParams, portalMetadata, type PortalVariant } from "../src/billing/portal.js";
-import { createStripe, keyFromSecret, requireMode, type SecretReader, secretsManagerReader, stripeErrorFields, type StripeMode, stripeSecretName } from "../src/billing/stripe.js";
+import { createStripe, keyFromSecret, requireMode, type SecretReader, ssmParameterReader, stripeErrorFields, type StripeMode, stripeSecretParameter } from "../src/billing/stripe.js";
 
 export const USAGE = `Usage: npm run stripe-catalog -- --profile <profile> --region <region> [--env prod] [--live] [--apply]
 
 Creates or updates the Stripe products and prices in backend/src/billing/catalog.ts, found by
 product ID and price lookup key, then the Customer Portal configuration in
 backend/src/billing/portal.ts, found by its metadata. Without --apply it's a dry run: it reads Stripe and says what it
-would change. It reads the Stripe secret key from Secrets Manager, supply-checkout/<env>/stripe/test-secret-key
+would change. It reads the Stripe secret key from SSM Parameter Store, /supply-checkout/<env>/stripe/test-secret-key
 (live-secret-key with --live), and refuses a key that isn't of that mode: without --live it only
 ever uses a test-mode key.`;
 
@@ -280,14 +280,14 @@ export async function syncCatalog(stripe: CatalogStripe, catalog: Catalog, apply
 }
 
 export interface Deps {
-  /** A secret reader on Secrets Manager for the profile and region. */
+  /** A secret reader on SSM Parameter Store for the profile and region. */
   readonly reader: (region: string, profile: string) => SecretReader;
   /** The Stripe client for a key (createStripe). */
   readonly stripe: (key: string) => CatalogStripe;
 }
 
 const defaultDeps: Deps = {
-  reader: (region, profile) => secretsManagerReader(region, defaultProvider({ profile })),
+  reader: (region, profile) => ssmParameterReader(region, defaultProvider({ profile })),
   stripe: (key) => createStripe(key),
 };
 
@@ -323,12 +323,12 @@ export async function main(argv: string[], out: (line: string) => void = console
     return 2;
   }
   const mode: StripeMode = values.live ? "live" : "test";
-  const secretId = stripeSecretName(values.env, mode);
+  const secretId = stripeSecretParameter(values.env, mode);
   let secret: string | undefined;
   try {
     secret = await deps.reader(values.region, values.profile)(secretId);
   } catch (e) {
-    // The error's name only: AWS's messages name the secret's ARN, with the account ID
+    // The error's name only: AWS's messages name the parameter's ARN, with the account ID
     err(`Refused: ${secretId}: couldn't read it (${(e as Error).name}). Nothing was read from or written to Stripe.`);
     return 1;
   }

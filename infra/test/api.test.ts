@@ -793,33 +793,35 @@ describe("billing function and billing-access role (ADR 0009)", () => {
         TABLE_NAME: "supply-checkout-prod-app",
         ISSUER_URL: { Ref: expect.stringMatching(/issuerurl/i) },
         APP_URL: "https://app.supplycheckout.com",
-        STRIPE_SECRET_ID: "supply-checkout/prod/stripe/test-secret-key",
+        STRIPE_SECRET_PARAMETER: "/supply-checkout/prod/stripe/test-secret-key",
         STRIPE_MODE: "test",
         BILLING_ROLE_ARN: { "Fn::GetAtt": [expect.stringMatching(/^BillingAccessRole/), "Arn"] },
       });
     }
-    expect(env(api(EAST, {}, { stripeMode: "live" }).template)).toMatchObject({ STRIPE_SECRET_ID: "supply-checkout/prod/stripe/live-secret-key", STRIPE_MODE: "live" });
+    expect(env(api(EAST, {}, { stripeMode: "live" }).template)).toMatchObject({ STRIPE_SECRET_PARAMETER: "/supply-checkout/prod/stripe/live-secret-key", STRIPE_MODE: "live" });
   });
 
   it("lets only the billing function and worker read the Stripe secret key, only the webhook its signing secret, and only the ops function the ops restricted key, each one secret in its own region", () => {
     for (const region of [EAST, WEST]) {
       const { template } = api(region);
       const reads = resources(template, "AWS::IAM::Policy").flatMap(([id, p]) =>
-        (p.Properties.PolicyDocument as { Statement: { Action: unknown }[] }).Statement.filter((s) => JSON.stringify(s.Action).includes("secretsmanager:")).map((s) => [id, s]),
+        (p.Properties.PolicyDocument as { Statement: { Action: unknown }[] }).Statement.filter((s) => JSON.stringify(s.Action).includes("ssm:")).map((s) => [id, s]),
       );
-      // Secrets Manager's six random characters, and nothing else: no account ID written down
-      const secret = (name: string) => ({ "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, `:secretsmanager:${region}:`, { Ref: "AWS::AccountId" }, `:secret:supply-checkout/prod/stripe/${name}-??????`]] });
-      const key = { Sid: "ReadStripeSecretKey", Effect: "Allow", Action: "secretsmanager:GetSecretValue", Resource: secret("test-secret-key") };
+      // The exact parameter ARN, no wildcard and no account ID written down
+      const secret = (name: string) => ({ "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, `:ssm:${region}:`, { Ref: "AWS::AccountId" }, `:parameter/supply-checkout/prod/stripe/${name}`]] });
+      const key = { Sid: "ReadStripeSecretKey", Effect: "Allow", Action: "ssm:GetParameter", Resource: secret("test-secret-key") };
       // The ops function (primary region only) reads its own restricted key, and no other function can (supply-checkout-6uw.4)
-      const opsKey = [expect.stringMatching(/^OpsFunctionRole/), { Sid: "ReadOpsStripeKey", Effect: "Allow", Action: "secretsmanager:GetSecretValue", Resource: secret("test-ops-restricted-key") }];
+      const opsKey = [expect.stringMatching(/^OpsFunctionRole/), { Sid: "ReadOpsStripeKey", Effect: "Allow", Action: "ssm:GetParameter", Resource: secret("test-ops-restricted-key") }];
       expect(reads).toEqual([
         [expect.stringMatching(/^BillingFunctionRole/), key],
-        [expect.stringMatching(/^BillingWebhookFunctionRole/), { Sid: "ReadStripeWebhookSecret", Effect: "Allow", Action: "secretsmanager:GetSecretValue", Resource: secret("test-webhook-secret") }],
+        [expect.stringMatching(/^BillingWebhookFunctionRole/), { Sid: "ReadStripeWebhookSecret", Effect: "Allow", Action: "ssm:GetParameter", Resource: secret("test-webhook-secret") }],
         [expect.stringMatching(/^BillingWorkerFunctionRole/), key],
         ...(region === EAST ? [opsKey] : []),
       ]);
-      // No role reaches any secret
-      expect(resources(template, "AWS::IAM::Role").filter(([, r]) => JSON.stringify(r.Properties).includes("secretsmanager:"))).toEqual([]);
+      // No role reaches any secret (inline policy), nothing reads a Stripe secret from Secrets Manager, and no read has a wildcard
+      expect(resources(template, "AWS::IAM::Role").filter(([, r]) => JSON.stringify(r.Properties).includes("ssm:"))).toEqual([]);
+      expect(JSON.stringify(template.toJSON())).not.toContain("secretsmanager:GetSecretValue");
+      expect(JSON.stringify(reads)).not.toMatch(/GetParameters|GetParametersByPath|\*|\?/);
     }
   });
 
@@ -962,12 +964,12 @@ describe("Stripe webhook, billing queue and worker (ADR 0009)", () => {
   it("lets the webhook only read its signing secret and send to the queue: no table, no Stripe key", () => {
     const { template } = api();
     const own = statements(template, "BillingWebhookFunctionRole");
-    expect(own.map((s) => s.Action)).toEqual(["logs:CreateLogStream,logs:PutLogEvents".split(","), "secretsmanager:GetSecretValue", "sqs:SendMessage"]);
+    expect(own.map((s) => s.Action)).toEqual(["logs:CreateLogStream,logs:PutLogEvents".split(","), "ssm:GetParameter", "sqs:SendMessage"]);
     expect(own.find((s) => s.Action === "sqs:SendMessage")?.Resource).toEqual({ "Fn::GetAtt": [expect.stringMatching(/^BillingEventsQueue/), "Arn"] });
     const env = (resources(template, "AWS::Lambda::Function").find(([id]) => id.startsWith("BillingWebhookFunction"))?.[1].Properties.Environment as { Variables: Record<string, unknown> }).Variables;
-    expect(env).toMatchObject({ STRIPE_MODE: "test", STRIPE_WEBHOOK_SECRET_ID: "supply-checkout/prod/stripe/test-webhook-secret", BILLING_QUEUE_URL: { Ref: expect.stringMatching(/^BillingEventsQueue/) } });
+    expect(env).toMatchObject({ STRIPE_MODE: "test", STRIPE_WEBHOOK_SECRET_PARAMETER: "/supply-checkout/prod/stripe/test-webhook-secret", BILLING_QUEUE_URL: { Ref: expect.stringMatching(/^BillingEventsQueue/) } });
     expect(env).not.toHaveProperty("TABLE_NAME");
-    expect(env).not.toHaveProperty("STRIPE_SECRET_ID");
+    expect(env).not.toHaveProperty("STRIPE_SECRET_PARAMETER");
   });
 
   it("lets the account function send seat syncs to their own queue, and never to the billing queue (supply-checkout-l50)", () => {
@@ -980,7 +982,7 @@ describe("Stripe webhook, billing queue and worker (ADR 0009)", () => {
       expect(env).toMatchObject({ SEAT_QUEUE_URL: { Ref: expect.stringMatching(/^SeatSyncsQueue/) } });
       expect(env).not.toHaveProperty("BILLING_QUEUE_URL");
       // Still no Stripe key
-      expect(JSON.stringify(own)).not.toContain("secretsmanager");
+      expect(JSON.stringify(own)).not.toMatch(/secretsmanager|ssm:/);
       // Only the webhook sends to the billing queue
       const senders = resources(template, "AWS::IAM::Policy").filter(([, p]) => (p.Properties.PolicyDocument as { Statement: { Action: unknown; Resource: unknown }[] }).Statement.some((s) => JSON.stringify(s.Action).includes("sqs:SendMessage") && /BillingEventsQueue/.test(JSON.stringify(s.Resource))));
       expect(senders.map(([id]) => id)).toEqual([expect.stringMatching(/^BillingWebhookFunctionRole/)]);
@@ -1021,7 +1023,7 @@ describe("Stripe webhook, billing queue and worker (ADR 0009)", () => {
       FunctionResponseTypes: ["ReportBatchItemFailures"],
     });
     const env = (resources(template, "AWS::Lambda::Function").find(([id]) => id.startsWith("BillingWorkerFunction"))?.[1].Properties.Environment as { Variables: Record<string, unknown> }).Variables;
-    expect(env).toMatchObject({ TABLE_NAME: "supply-checkout-prod-app", STRIPE_SECRET_ID: "supply-checkout/prod/stripe/test-secret-key", STRIPE_MODE: "test", BILLING_WORKER_ROLE_ARN: { "Fn::GetAtt": [expect.stringMatching(/^BillingWorkerRole/), "Arn"] } });
+    expect(env).toMatchObject({ TABLE_NAME: "supply-checkout-prod-app", STRIPE_SECRET_PARAMETER: "/supply-checkout/prod/stripe/test-secret-key", STRIPE_MODE: "test", BILLING_WORKER_ROLE_ARN: { "Fn::GetAtt": [expect.stringMatching(/^BillingWorkerRole/), "Arn"] } });
   });
 
   it("lets only the worker assume the billing-worker role, with the event, customer and team tags and no others", () => {
@@ -1322,11 +1324,11 @@ describe("operator-access role (ADR 0015)", () => {
     expect(env).toMatchObject({ SEAT_QUEUE_URL: { Ref: expect.stringMatching(/^SeatSyncsQueue/) } });
     expect(env).not.toHaveProperty("BILLING_QUEUE_URL");
     // Its Stripe key is the ops restricted key, read by name: never the billing functions' secret key (supply-checkout-6uw.4)
-    expect(env).toMatchObject({ STRIPE_OPS_KEY_SECRET_ID: "supply-checkout/prod/stripe/test-ops-restricted-key", STRIPE_MODE: "test" });
-    expect(env).not.toHaveProperty("STRIPE_SECRET_ID");
+    expect(env).toMatchObject({ STRIPE_OPS_KEY_PARAMETER: "/supply-checkout/prod/stripe/test-ops-restricted-key", STRIPE_MODE: "test" });
+    expect(env).not.toHaveProperty("STRIPE_SECRET_PARAMETER");
     expect(JSON.stringify(statements)).not.toMatch(/secret-key|webhook-secret|kms:/);
     const live = (resources(api(EAST, {}, { stripeMode: "live" }).template, "AWS::Lambda::Function").find(([id]) => id.startsWith("OpsFunction"))?.[1].Properties.Environment as { Variables: Record<string, unknown> }).Variables;
-    expect(live).toMatchObject({ STRIPE_OPS_KEY_SECRET_ID: "supply-checkout/prod/stripe/live-ops-restricted-key", STRIPE_MODE: "live" });
+    expect(live).toMatchObject({ STRIPE_OPS_KEY_PARAMETER: "/supply-checkout/prod/stripe/live-ops-restricted-key", STRIPE_MODE: "live" });
   });
 
   it("gives the ops function the operator pool's settings and its role", () => {

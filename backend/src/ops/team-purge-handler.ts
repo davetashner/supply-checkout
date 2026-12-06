@@ -177,7 +177,7 @@ export interface TeamPurgeDeps {
   readonly deletions: DeletionLog;
   /** Where a team's invoices are kept for 7 years, written before its Stripe customer is deleted (billing-records/records.ts). */
   readonly billingRecords: BillingRecordLog;
-  /** The Stripe client, read from Secrets Manager the first time a team needs it. */
+  /** The Stripe client, read from SSM Parameter Store the first time a team needs it. */
   readonly stripe: () => Promise<PurgeStripe>;
   readonly now?: () => number;
 }

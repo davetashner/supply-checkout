@@ -207,7 +207,7 @@ export interface BillingHandlerDeps {
   readonly dbFor: DbForBilling;
   /** Refuses a session from before the caller's last password reset (session-reset.ts). The Lambda entry always sets it. */
   readonly sessionCheck?: SessionCheck;
-  /** The Stripe client, read from Secrets Manager on first use (billing/stripe.ts). */
+  /** The Stripe client, read from SSM Parameter Store on first use (billing/stripe.ts). */
   readonly stripe: () => Promise<BillingStripe>;
   /** The price ID for a catalog price, by its lookup key (billing/prices.ts). */
   readonly priceFor: (plan: CatalogPlan, price: CatalogPrice) => Promise<string>;

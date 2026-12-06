@@ -575,7 +575,7 @@ describe("a team's Stripe subscription and invoices (supply-checkout-6uw.4)", ()
     [
       "the ops key isn't stored yet",
       () => {
-        opsStripe = () => Promise.reject(Object.assign(new Error("Secrets Manager can't find the specified secret: rk_test_SECRET"), { name: "ResourceNotFoundException" }));
+        opsStripe = () => Promise.reject(Object.assign(new Error("Parameter /supply-checkout/prod/stripe/test-ops-restricted-key not found: rk_test_SECRET"), { name: "ParameterNotFound" }));
       },
     ],
     [
@@ -612,7 +612,7 @@ describe("a team's Stripe subscription and invoices (supply-checkout-6uw.4)", ()
     withCustomer();
     stripeSubs = [sub()];
     const created: string[] = [];
-    const client = (value: string) => opsStripeClient({ secretId: "supply-checkout/prod/stripe/test-ops-restricted-key", mode: "test", read: async () => value, create: (key) => (created.push(key), fakeOpsStripe) });
+    const client = (value: string) => opsStripeClient({ secretId: "/supply-checkout/prod/stripe/test-ops-restricted-key", mode: "test", read: async () => value, create: (key) => (created.push(key), fakeOpsStripe) });
     opsStripe = client(FULL_KEY);
     const refused = await call("GET", `/ops/teams/${teamA}`);
     expect(refused.status).toBe(200);

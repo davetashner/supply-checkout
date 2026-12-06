@@ -1,5 +1,5 @@
 // Names the billing code and the CDK app share (infra/lib/config.ts and
-// infra/lib/stacks/api-stack.ts import this file), so the secret a function
+// infra/lib/stacks/api-stack.ts import this file), so the parameter a function
 // reads and the one its IAM policy allows can't drift apart. No imports.
 
 export type StripeMode = "test" | "live";
@@ -7,49 +7,49 @@ export const STRIPE_MODES: readonly StripeMode[] = ["test", "live"];
 
 /** Environment variables the billing functions read (set by the api stack). */
 export const STRIPE_ENV = {
-  /** The Secrets Manager secret with the Stripe secret key, by name. */
-  secretId: "STRIPE_SECRET_ID",
+  /** The SSM parameter with the Stripe secret key, by name. */
+  secretId: "STRIPE_SECRET_PARAMETER",
   /** `test` or `live`: the key must be of this mode, or the function refuses to use it. */
   mode: "STRIPE_MODE",
 } as const;
 
 /**
- * The Secrets Manager secret holding the Stripe secret key for an environment
+ * The SSM Parameter Store SecureString holding the Stripe secret key for an environment
  * and mode (supply-checkout-dri): the owner stores it; nothing in the repo
  * does. A plain string, or a JSON object with one field that holds the key.
  */
-export const stripeSecretName = (envName: string, mode: StripeMode) => `supply-checkout/${envName}/stripe/${mode}-secret-key`;
+export const stripeSecretParameter = (envName: string, mode: StripeMode) => `/supply-checkout/${envName}/stripe/${mode}-secret-key`;
 
 /**
- * The Secrets Manager secret holding the signing secret of the Stripe webhook
+ * The SSM SecureString parameter holding the signing secret of the Stripe webhook
  * endpoint for an environment and mode (`whsec_…`). The owner creates the
  * endpoint in Stripe after the api stack is deployed, then stores its signing
  * secret here (docs/infrastructure.md, "Billing").
  */
-export const stripeWebhookSecretName = (envName: string, mode: StripeMode) => `supply-checkout/${envName}/stripe/${mode}-webhook-secret`;
+export const stripeWebhookSecretParameter = (envName: string, mode: StripeMode) => `/supply-checkout/${envName}/stripe/${mode}-webhook-secret`;
 
 /**
- * The Secrets Manager secret holding the ops function's own Stripe restricted
+ * The SSM SecureString parameter holding the ops function's own Stripe restricted
  * key (`rk_<mode>_…`, ADR 0015 §2, supply-checkout-6uw.4): Subscriptions:
  * Read and Invoices: Read, nothing else. Promo campaigns
  * (supply-checkout-8jc.8) add Coupons and Promotion Codes: Write when they
- * ship. Separate from stripeSecretName so the ops function never holds the
+ * ship. Separate from stripeSecretParameter so the ops function never holds the
  * billing functions' full key, and only the ops function may read it. The
  * owner creates the key in the Stripe Dashboard and stores it here
  * (docs/infrastructure.md, "Operators"); nothing in the repo does.
  */
-export const stripeOpsKeySecretName = (envName: string, mode: StripeMode) => `supply-checkout/${envName}/stripe/${mode}-ops-restricted-key`;
+export const stripeOpsKeySecretParameter = (envName: string, mode: StripeMode) => `/supply-checkout/${envName}/stripe/${mode}-ops-restricted-key`;
 
 /** Environment variables the ops function reads for Stripe (with STRIPE_ENV.mode; set by the api stack). */
 export const OPS_STRIPE_ENV = {
-  /** The ops restricted key's secret, by name (stripeOpsKeySecretName). */
-  secretId: "STRIPE_OPS_KEY_SECRET_ID",
+  /** The ops restricted key's parameter, by name (stripeOpsKeySecretParameter). */
+  secretId: "STRIPE_OPS_KEY_PARAMETER",
 } as const;
 
 /** Environment variables the webhook and the billing worker read (set by the api stack). */
 export const BILLING_ENV = {
-  /** The webhook's signing secret, by name (stripeWebhookSecretName). */
-  webhookSecretId: "STRIPE_WEBHOOK_SECRET_ID",
+  /** The webhook's signing secret parameter, by name (stripeWebhookSecretParameter). */
+  webhookSecretId: "STRIPE_WEBHOOK_SECRET_PARAMETER",
   /** The billing events queue's URL, where the webhook puts verified events. */
   queueUrl: "BILLING_QUEUE_URL",
   /** The role the billing worker assumes, tagged with the event, the customer and the team. */

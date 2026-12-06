@@ -2,7 +2,7 @@
 // §2–3, supply-checkout-6uw.4): its subscription and its latest invoices.
 //
 // The ops function calls Stripe with its own restricted key, separate from
-// the billing functions' secret key (stripeOpsKeySecretName in
+// the billing functions' secret key (stripeOpsKeySecretParameter in
 // billing/names.ts; only the ops function's role may read it). The key is
 // limited in Stripe to Subscriptions: Read and Invoices: Read (promo
 // campaigns, supply-checkout-8jc.8, add Coupons and Promotion Codes: Write),

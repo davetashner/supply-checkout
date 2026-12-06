@@ -9,7 +9,7 @@ import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { LogGroup } from "aws-cdk-lib/aws-logs";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
-import { billingResourceNames, STRIPE_ENV, stripeSecretName, type StripeMode } from "../../../backend/src/billing/names.js";
+import { billingResourceNames, STRIPE_ENV, stripeSecretParameter, type StripeMode } from "../../../backend/src/billing/names.js";
 import {
   CLOSED_TEAMS_PARTITION,
   COMMITTING_IMPORTS_PARTITION,
@@ -123,7 +123,7 @@ export interface OpsChecksProps {
  *   (`stripeSetAsideFor` and `stripeSetAsideReason`, in both lists,
  *   supply-checkout-8jc.17, supply-checkout-8jc.36), counts those on the same
  *   index for its ClosedTeamsSetAside gauge, and may read the one Stripe secret key for this
- *   environment and mode (secretsmanager:GetSecretValue on its ARN only).
+ *   environment and mode (ssm:GetParameter on its ARN only).
  *   When Stripe can't delete a purged team's customer, it still deletes the
  *   team's data and queues the customer's deletion (supply-checkout-8jc.42):
  *   PutItem, Query (SPECIFIC_ATTRIBUTES) and DeleteItem on the one
@@ -249,7 +249,7 @@ export class OpsChecks extends Construct {
       {
         functionName: names.teamPurgeFunction,
         description: "Ends closed teams' Stripe subscriptions, deletes closed teams once their 30-day read-only period ends, and deletes their Stripe customers (retrying those Stripe couldn't)",
-        environment: { [OPS_ENV.tableName]: props.tableName, [STRIPE_ENV.secretId]: stripeSecretName(props.envName, props.stripeMode), [STRIPE_ENV.mode]: props.stripeMode },
+        environment: { [OPS_ENV.tableName]: props.tableName, [STRIPE_ENV.secretId]: stripeSecretParameter(props.envName, props.stripeMode), [STRIPE_ENV.mode]: props.stripeMode },
       },
       { every: Duration.hours(PURGE_EVERY_HOURS), timeout: Duration.millis(PURGE_BUDGET_MS + 60_000) },
     );
@@ -372,12 +372,12 @@ export class OpsChecks extends Construct {
         conditions: { StringEquals: { "kms:ViaService": `dynamodb.${Aws.REGION}.amazonaws.com` } },
       }),
     );
-    // The Stripe secret key: this one secret only, in this (the primary) region. It's encrypted
-    // with Secrets Manager's AWS-managed key, which allows its use through Secrets Manager
+    // The Stripe secret key: this one parameter only, in this (the primary) region. It's a SecureString
+    // under the AWS managed key alias/aws/ssm, which allows its use through SSM
     this.teamPurge.addToRolePolicy(
       new PolicyStatement({
         sid: "ReadStripeSecretKey",
-        actions: ["secretsmanager:GetSecretValue"],
+        actions: ["ssm:GetParameter"],
         resources: [stripeSecretArn({ partition: Aws.PARTITION, region: Stack.of(this).region, account: Aws.ACCOUNT_ID }, props.envName, props.stripeMode)],
       }),
     );
@@ -456,7 +456,7 @@ export class OpsChecks extends Construct {
       {
         functionName: names.teamLapseFunction,
         description: "Emails owners of teams whose trial or subscription lapsed, and closes lapsed teams for deletion once warned",
-        environment: { [OPS_ENV.tableName]: props.tableName, [STRIPE_ENV.secretId]: stripeSecretName(props.envName, props.stripeMode), [STRIPE_ENV.mode]: props.stripeMode },
+        environment: { [OPS_ENV.tableName]: props.tableName, [STRIPE_ENV.secretId]: stripeSecretParameter(props.envName, props.stripeMode), [STRIPE_ENV.mode]: props.stripeMode },
       },
       { every: Duration.hours(LAPSE_EVERY_HOURS), timeout: Duration.millis(LAPSE_BUDGET_MS + 60_000) },
     );
@@ -553,7 +553,7 @@ export class OpsChecks extends Construct {
     this.teamLapse.addToRolePolicy(
       new PolicyStatement({
         sid: "ReadStripeSecretKey",
-        actions: ["secretsmanager:GetSecretValue"],
+        actions: ["ssm:GetParameter"],
         resources: [stripeSecretArn({ partition: Aws.PARTITION, region: Stack.of(this).region, account: Aws.ACCOUNT_ID }, props.envName, props.stripeMode)],
       }),
     );

@@ -4,7 +4,7 @@
 import { API_ENV } from "../api/routes.js";
 import { BILLING_ENV, OPS_STRIPE_ENV, STRIPE_ENV } from "../billing/names.js";
 import { sqsSeatSyncQueue } from "../billing/seat-queue.js";
-import { createStripe, secretsManagerReader, stripeModeFrom } from "../billing/stripe.js";
+import { createStripe, ssmParameterReader, stripeModeFrom } from "../billing/stripe.js";
 import { createObservability, withObservability } from "../observability/index.js";
 import { operatorDirectory } from "./cognito.js";
 import { createOpsHandler } from "./ops-handler.js";
@@ -31,7 +31,7 @@ export const handler = withObservability(
     seats: sqsSeatSyncQueue(required(BILLING_ENV.seatQueueUrl)),
     // The ops restricted key, never the billing functions' (stripe-detail.ts): read on first use, so a
     // missing secret only makes a team's Stripe detail unavailable
-    stripe: opsStripeClient({ secretId: required(OPS_STRIPE_ENV.secretId), mode: stripeModeFrom(process.env[STRIPE_ENV.mode]), read: secretsManagerReader(process.env.AWS_REGION), create: createStripe }),
+    stripe: opsStripeClient({ secretId: required(OPS_STRIPE_ENV.secretId), mode: stripeModeFrom(process.env[STRIPE_ENV.mode]), read: ssmParameterReader(process.env.AWS_REGION), create: createStripe }),
     // The app pool, for a report's sender's verified email (AdminGetUser only)
     reporterEmail: reporterEmailLookup({ region: required("AWS_REGION"), userPoolId: required(API_ENV.appUserPoolId) }),
     issuerUrl,

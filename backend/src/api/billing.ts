@@ -1,11 +1,11 @@
 // Lambda entry point for the billing API (see billing-handler.ts). The STS
 // client, the per-team DynamoDB handles, the logger and the Stripe client
-// (read from Secrets Manager on first use, billing/stripe.ts) are kept per
+// (read from SSM Parameter Store on first use, billing/stripe.ts) are kept per
 // container, outside the handler.
 
 import { portalConfigurationResolver } from "../billing/portal.js";
 import { priceResolver } from "../billing/prices.js";
-import { cachedStripe, createStripe, secretsManagerReader, STRIPE_ENV, stripeModeFrom } from "../billing/stripe.js";
+import { cachedStripe, createStripe, ssmParameterReader, STRIPE_ENV, stripeModeFrom } from "../billing/stripe.js";
 import { createObservability, withObservability } from "../observability/index.js";
 import { billingScopedDbs } from "./billing-db.js";
 import { createBillingHandler } from "./billing-handler.js";
@@ -23,7 +23,7 @@ function required(name: string): string {
 const stripe = cachedStripe({
   secretId: required(STRIPE_ENV.secretId),
   mode: stripeModeFrom(process.env[STRIPE_ENV.mode]),
-  read: secretsManagerReader(process.env.AWS_REGION),
+  read: ssmParameterReader(process.env.AWS_REGION),
   create: createStripe,
 });
 const issuerUrl = required(API_ENV.issuerUrl);

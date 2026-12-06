@@ -1,7 +1,7 @@
 // The Stripe client's key handling (src/billing/stripe.ts), the price lookup
 // by lookup key (src/billing/prices.ts) and the catalog (src/billing/catalog.ts).
 
-import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import Stripe from "stripe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BILLING_INTERVALS, CATALOG, catalogPrice, planForLookupKey } from "../src/billing/catalog.js";
@@ -13,13 +13,14 @@ import {
   keyMode,
   requireMode,
   requireRestricted,
-  secretsManagerClientConfig,
-  secretsManagerReader,
+  ssmClientConfig,
+  ssmParameterReader,
   STRIPE_CLIENT_TTL_MS,
   stripeErrorFields,
   stripeModeFrom,
-  stripeSecretName,
+  stripeSecretParameter,
 } from "../src/billing/stripe.js";
+import { stripeOpsKeySecretParameter, stripeWebhookSecretParameter } from "../src/billing/names.js";
 
 // Made-up keys: the right shape, never real
 const TEST_KEY = `sk_test_${"a".repeat(24)}`;
@@ -71,9 +72,11 @@ describe("Stripe keys", () => {
     expect(() => requireMode(LIVE_KEY, "test")).not.toThrow(LIVE_KEY);
   });
 
-  it("names the secret for an environment and mode", () => {
-    expect(stripeSecretName("prod", "test")).toBe("supply-checkout/prod/stripe/test-secret-key");
-    expect(stripeSecretName("staging", "live")).toBe("supply-checkout/staging/stripe/live-secret-key");
+  it("names the parameter for an environment and mode", () => {
+    expect(stripeSecretParameter("prod", "test")).toBe("/supply-checkout/prod/stripe/test-secret-key");
+    expect(stripeSecretParameter("staging", "live")).toBe("/supply-checkout/staging/stripe/live-secret-key");
+    expect(stripeWebhookSecretParameter("prod", "live")).toBe("/supply-checkout/prod/stripe/live-webhook-secret");
+    expect(stripeOpsKeySecretParameter("prod", "test")).toBe("/supply-checkout/prod/stripe/test-ops-restricted-key");
   });
 
   it("takes the mode from the environment: test or live only", () => {
@@ -142,26 +145,31 @@ describe("requireRestricted", () => {
   });
 });
 
-describe("secretsManagerReader", () => {
+describe("ssmParameterReader", () => {
   // supply-checkout-6uw.4 review: a hung read mustn't hold cachedSecret's shared pending read
   it("bounds every read: 1 second to connect, 3 to answer (failing the call, not only warning), 2 tries", async () => {
-    expect(secretsManagerClientConfig("test-local-1")).toEqual({ region: "test-local-1", maxAttempts: 2, requestHandler: { connectionTimeout: 1_000, requestTimeout: 3_000, throwOnRequestTimeout: true } });
-    const client = new SecretsManagerClient(secretsManagerClientConfig("test-local-1", { accessKeyId: "a", secretAccessKey: "b" }));
+    expect(ssmClientConfig("test-local-1")).toEqual({ region: "test-local-1", maxAttempts: 2, requestHandler: { connectionTimeout: 1_000, requestTimeout: 3_000, throwOnRequestTimeout: true } });
+    const client = new SSMClient(ssmClientConfig("test-local-1", { accessKeyId: "a", secretAccessKey: "b" }));
     const handler = client.config.requestHandler as unknown as { configProvider: Promise<Record<string, unknown>> };
     expect(await handler.configProvider).toMatchObject({ connectionTimeout: 1_000, requestTimeout: 3_000, throwOnRequestTimeout: true });
     client.destroy();
   });
 
-  it("reads the secret's string by ID", async () => {
-    const send = vi.spyOn(SecretsManagerClient.prototype, "send").mockImplementation(async (command: unknown) => {
-      expect(command).toBeInstanceOf(GetSecretValueCommand);
-      expect((command as GetSecretValueCommand).input).toEqual({ SecretId: "the-secret" });
-      return { SecretString: TEST_KEY };
+  it("reads the SecureString's value by name, decrypted", async () => {
+    const send = vi.spyOn(SSMClient.prototype, "send").mockImplementation(async (command: unknown) => {
+      expect(command).toBeInstanceOf(GetParameterCommand);
+      expect((command as GetParameterCommand).input).toEqual({ Name: "/the/parameter", WithDecryption: true });
+      return { Parameter: { Value: TEST_KEY } };
     });
-    const read = secretsManagerReader("test-local-1", { accessKeyId: "a", secretAccessKey: "b" });
-    expect(await read("the-secret")).toBe(TEST_KEY);
-    expect(await secretsManagerReader(undefined)("the-secret")).toBe(TEST_KEY);
+    const read = ssmParameterReader("test-local-1", { accessKeyId: "a", secretAccessKey: "b" });
+    expect(await read("/the/parameter")).toBe(TEST_KEY);
+    expect(await ssmParameterReader(undefined)("/the/parameter")).toBe(TEST_KEY);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns undefined when the answer has no value", async () => {
+    vi.spyOn(SSMClient.prototype, "send").mockImplementation(async () => ({}));
+    expect(await ssmParameterReader("test-local-1")("/the/parameter")).toBeUndefined();
   });
 });
 
