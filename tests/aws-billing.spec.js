@@ -388,3 +388,46 @@ test("invoices refused for want of two-step sign-in open the setup, saying why",
   await expect(dialog(page).locator(".two-step-why")).toHaveText("To manage billing, turn on two-step sign-in first. It keeps someone who gets hold of your email from changing how your team pays.");
   await expect(dialog(page).locator("#invoiceList")).toHaveCount(0);
 });
+
+// Subscribing during the free trial (supply-checkout-e388): owners of a team still on its trial
+// can subscribe before it ends; Checkout keeps the trial's remaining days
+test("an owner on the free trial subscribes early through Stripe Checkout", { tag: ["@J7.2"] }, async ({ page }) => {
+  const backend = await open(page, new FakeBackend());
+  await expect(bar(page).locator("#endedNote")).toHaveCount(0);
+  await expect(bar(page).getByRole("button", { name: "Billing" })).toHaveCount(0);
+  backend.on("POST", CHECKOUT, { status: 201, body: { checkout: { url: STRIPE, expiresAt: "2026-09-28T12:00:00.000Z", trialEndsAt: TEAM.trialEndsAt } } });
+  await bar(page).getByRole("button", { name: "Subscribe" }).click();
+  const link = bar(page).getByRole("link", { name: "Continue to checkout" });
+  await expect(link).toHaveAttribute("href", STRIPE);
+  await expect(link).toBeFocused();
+  expect(backend.requests("POST", CHECKOUT).map((c) => c.body)).toEqual([{ plan: "starter", interval: "month" }]);
+  // The team is still open for changes meanwhile
+  await expect(page.getByRole("button", { name: "+ New project" })).toBeVisible();
+});
+
+test("an owner on the free trial who started a checkout before sees both Subscribe and Billing", { tag: ["@J7"] }, async ({ page }) => {
+  await open(page, new FakeBackend({ teams: [{ ...TEAM, billingAccount: true }] }));
+  await expect(bar(page).getByRole("button", { name: "Subscribe" })).toBeVisible();
+  await expect(bar(page).getByRole("button", { name: "Billing" })).toBeVisible();
+});
+
+test("an owner on the free trial without two-step sign-in is asked to set it up before subscribing", { tag: ["@J7"] }, async ({ page }) => {
+  const backend = await open(page, new FakeBackend());
+  backend.on("POST", CHECKOUT, error(403, "permission_denied", { reason: "mfa_required" }));
+  await bar(page).getByRole("button", { name: "Subscribe" }).click();
+  await expect(dialog(page).locator(".two-step-why")).toContainText("To manage billing, turn on two-step sign-in first.");
+  await expect(bar(page).getByRole("button", { name: "Subscribe" })).toBeEnabled();
+});
+
+for (const [who, team] of [
+  ["a contributor on the free trial", { ...TEAM, role: "contributor" }],
+  ["a viewer on the free trial", { ...TEAM, role: "viewer" }],
+  ["an owner of a comped team", { ...TEAM, comp: { plan: "starter", until: "2027-01-01T00:00:00.000Z" } }],
+  ["an owner of a subscribed team", { ...TEAM, status: "trialing", plan: "starter", billingAccount: true }],
+  ["an owner of a closed team on the free trial", { ...TEAM, closedAt: "2026-09-26T12:00:00.000Z", deletesAt: "2026-10-26T12:00:00.000Z" }],
+]) {
+  test(`${who} has no Subscribe in the team bar`, { tag: ["@J7"] }, async ({ page }) => {
+    await open(page, new FakeBackend({ teams: [team] }));
+    await expect(bar(page).getByRole("button", { name: "Subscribe" })).toHaveCount(0);
+  });
+}

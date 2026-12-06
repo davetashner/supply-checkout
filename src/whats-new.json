@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "1.24.1",
+      "date": "2026-12-06",
+      "notes": [
+        {
+          "title": "Subscribe any time during your free trial",
+          "text": "Owners can now subscribe from the team bar while the free trial is still running. Your trial days aren't lost: the first payment is when the trial ends.",
+          "prs": [
+            864
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.24.0",
       "date": "2026-12-05",
       "notes": [],
