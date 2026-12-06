@@ -25,7 +25,7 @@ The **end state** (phase 2) runs the full stack in **us-east-1** and **us-west-2
 | Write conflicts | Global tables are last-writer-wins. To keep a team's counters and sheets consistent, each team has a **home region** (the `homeRegion` field on the team). The API in the other region forwards that team's writes to the home region; reads are served locally. If the home region is unhealthy, the other region takes over writes for that team. |
 | Receipt reading | Bedrock called from the local region. |
 | Sign-in | Cognito lives only in us-east-1 ([ADR 0007](0007-identity-cognito.md)). Both regions check JWTs locally against cached signing keys, so signed-in users keep working during a us-east-1 outage for the life of their access token. New sign-ins and token refreshes wait for us-east-1. A spike evaluates closing this gap. |
-| Secrets | Secrets Manager with replica secrets. |
+| Secrets | Stripe keys are SSM SecureStrings, created in each region (SSM has no replicas; `supply-checkout-6uue`). |
 | Stripe webhooks | Served by both regions; idempotency is kept in the global table. |
 | Email | SES set up in both regions with the same verified domain. |
 
@@ -58,7 +58,7 @@ In the MVP, a us-east-1 outage takes the app down until the region recovers. Dat
 - The HTTP API, AppSync Events, stream publisher and Stripe webhook endpoint in us-west-2.
 - Route 53 latency routing and health-check failover for `api.` and `realtime.`.
 - Forwarding writes to the home region, and taking over when it fails.
-- Secrets Manager replica secrets.
+- The Stripe SSM parameters, created in us-west-2.
 - Bedrock model access and quotas, ACM certificates and the SES identity in us-west-2.
 - Canaries, alarms and dashboards in us-west-2, and the region failover runbook.
 - The failover game day, and the spike on keeping sign-in working when us-east-1 is down.
