@@ -537,10 +537,14 @@ export async function start(config) {
     const ended = !team.closedAt && team.subscriptionEnded;
     // The Customer Portal: owners of an open team that has a Stripe customer
     const billing = owner && !team.closedAt && team.billingAccount;
+    // Subscribing early: owners of an open team still on its free trial (no subscription yet,
+    // so `plan` is still "trial", and no comp), which isn't read-only (that has its own
+    // Subscribe in the ended note). Checkout keeps the trial's remaining days (supply-checkout-e388).
+    const trialSubscribe = owner && !team.closedAt && !ended && team.plan === "trial" && !team.comp;
     // Invoices: owners of a team with a Stripe customer, closed or not, so a closed team's owners can save them
     // before it's deleted (the server refuses once the deletion is due)
     const invoices = owner && team.billingAccount;
-    bar.innerHTML = `<span class="team-pick"></span><span class="spacer"></span>${unverified(me) ? `<button type="button" class="btn ghost" id="verifyEmail">${msg("account.verifyEmail")}</button>` : ""}${owner ? `<button type="button" class="btn ghost" id="members">${msg("account.members")}</button>${billing ? `<button type="button" class="btn ghost" id="manageBilling">${msg("account.billing")}</button>` : ""}${invoices ? `<button type="button" class="btn ghost" id="invoices">${msg("account.invoices")}</button>` : ""}${team.closedAt || ended ? "" : `<button type="button" class="btn ghost" id="importInventory">${msg("account.importCsv")}</button><button type="button" class="btn ghost" id="teamSettings">${msg("account.teamSettings")}</button>`}` : `<button type="button" class="btn ghost" id="leaveTeam">${msg("account.leaveTeam")}</button>`}${identity(who, team, me.user.id)}${helpLink()}<button type="button" class="btn ghost" id="reportIssue">${msg("account.reportIssue")}</button><button type="button" class="btn ghost" id="myReports">${msg("account.myReports")}</button><button type="button" class="btn ghost" id="signOut">${msg("account.signOut")}</button>`
+    bar.innerHTML = `<span class="team-pick"></span><span class="spacer"></span>${unverified(me) ? `<button type="button" class="btn ghost" id="verifyEmail">${msg("account.verifyEmail")}</button>` : ""}${owner ? `<button type="button" class="btn ghost" id="members">${msg("account.members")}</button>${trialSubscribe ? `<button type="button" class="btn" id="subscribeTrial">${msg("account.subscribe")}</button>` : ""}${billing ? `<button type="button" class="btn ghost" id="manageBilling">${msg("account.billing")}</button>` : ""}${invoices ? `<button type="button" class="btn ghost" id="invoices">${msg("account.invoices")}</button>` : ""}${team.closedAt || ended ? "" : `<button type="button" class="btn ghost" id="importInventory">${msg("account.importCsv")}</button><button type="button" class="btn ghost" id="teamSettings">${msg("account.teamSettings")}</button>`}` : `<button type="button" class="btn ghost" id="leaveTeam">${msg("account.leaveTeam")}</button>`}${identity(who, team, me.user.id)}${helpLink()}<button type="button" class="btn ghost" id="reportIssue">${msg("account.reportIssue")}</button><button type="button" class="btn ghost" id="myReports">${msg("account.myReports")}</button><button type="button" class="btn ghost" id="signOut">${msg("account.signOut")}</button>`
       + (team.closedAt ? `<p class="closed-note" role="status">${msg("account.closedNote", { closed: esc(day(team.closedAt)), deletes: esc(day(team.deletesAt)) })}${owner ? msg("account.closedExport") : ""}${reopenBy}</p>${owner ? `<button type="button" class="btn" id="reopenTeam">${msg("account.reopenTeam")}</button>` : ""}` : "")
       + (!team.closedAt && !ended && team.cancelsAt ? `<p class="closed-note" role="status" id="cancelNote">${msg("account.cancelNote", { date: esc(day(team.cancelsAt)) })}${msg(billing ? "account.cancelRenewOwner" : "account.cancelRenew")}</p>` : "")
       + (!team.closedAt && !ended && team.paymentGraceEndsAt ? `<p class="closed-note" role="status" id="graceNote">${msg("account.graceNote", { date: esc(moment(team.paymentGraceEndsAt)) })}${msg(owner ? "account.graceOwner" : "account.grace")}</p>` : "")
@@ -558,6 +562,7 @@ export async function start(config) {
     if (verify) verify.addEventListener("click", () => openVerifyEmail(session, me.user.email, (fresh) => { me.user = fresh.user; verify.remove(); }));
     if (owner) {
       bar.querySelector("#members").addEventListener("click", () => openMembers(session.api, team, me.user.id, changed, invited(fr), photoOf));
+      if (trialSubscribe) bar.querySelector("#subscribeTrial").addEventListener("click", (e) => subscribe(me, team, e.currentTarget));
       if (billing) bar.querySelector("#manageBilling").addEventListener("click", (e) => manageBilling(me, team, e.currentTarget));
       if (invoices) bar.querySelector("#invoices").addEventListener("click", () => openInvoices(session.api, team, (e) => needsTwoStep(me, e)));
       if (ended) {
@@ -596,7 +601,7 @@ export async function start(config) {
     return `<p class="closed-note" role="status" id="endedNote">${why} ${msg(owner ? "account.nothingDeletedOwner" : "account.nothingDeleted")}${deletes}${todo}</p>${action}`;
   }
 
-  // An owner subscribes a team whose subscription ended: Stripe Checkout for the Starter plan,
+  // An owner subscribes a team whose trial or subscription ended, or one still on its trial: Stripe Checkout for the Starter plan,
   // monthly. The server sets the seats from the team's billed members (viewers are free) and
   // makes the page; a link to it replaces the button, so the owner goes to Stripe with one
   // more tap (and a retry gets the same page).
