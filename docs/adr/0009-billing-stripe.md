@@ -31,6 +31,6 @@ We need per-seat monthly subscriptions (chosen on the web or in the mobile apps,
 
 ## Consequences
 
-- Stripe keys live in AWS Secrets Manager, replicated to the second region when it is added. The webhook signing secret is rotated with the key.
+- Stripe keys live in SSM Parameter Store as SecureStrings (moved from Secrets Manager, `supply-checkout-6uue`), created in the second region too when it is added (SSM has no replicas). The webhook signing secret is rotated with the key.
 - The billing Lambda is the only code allowed to change a team's plan or status.
 - Stripe is the only billing system. The mobile apps send owners to Stripe Checkout and the Customer Portal rather than using App Store or Google Play in-app purchase ([ADR 0013](0013-web-billing-only.md)).

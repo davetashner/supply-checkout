@@ -53,7 +53,7 @@ export interface BillingMessage {
 export type BillingQueue = (message: BillingMessage, group: string, deduplicationId: string) => Promise<void>;
 
 export interface WebhookHandlerDeps {
-  /** The endpoint's signing secret, from Secrets Manager (cachedSecret). */
+  /** The endpoint's signing secret, from SSM Parameter Store (cachedSecret). */
   readonly secret: () => Promise<string>;
   readonly queue: BillingQueue;
   /** test or live: an event from the other mode is dropped. */

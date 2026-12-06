@@ -91,7 +91,7 @@ import {
 } from "../../../backend/src/data/schema.js";
 import { TEST_MAIL_DOMAIN_ENV } from "../../../backend/src/data/test-accounts.js";
 import { PHOTO_PREFIX, PHOTOS_ENV, photosBucketName } from "../../../backend/src/photos/names.js";
-import { BILLING_ENV, BILLING_MAX_RECEIVES, billingResourceNames, OPS_STRIPE_ENV, SEAT_SYNC_MAX_CONCURRENCY, STRIPE_ENV, stripeOpsKeySecretName, stripeSecretName, stripeWebhookSecretName } from "../../../backend/src/billing/names.js";
+import { BILLING_ENV, BILLING_MAX_RECEIVES, billingResourceNames, OPS_STRIPE_ENV, SEAT_SYNC_MAX_CONCURRENCY, STRIPE_ENV, stripeOpsKeySecretParameter, stripeSecretParameter, stripeWebhookSecretParameter } from "../../../backend/src/billing/names.js";
 import { BILLING_WORKER_TAGS } from "../../../backend/src/billing/worker-db.js";
 import { type DeploymentConfig, foundationModelOf, RECEIPT_MODEL_ID, RECEIPT_MODEL_REGIONS, receiptsReservedConcurrencyFromContext, receiptTrialReadsPerDayFromContext, stripeModeOf, stripeOpsKeySecretArn, stripeSecretArn, stripeWebhookSecretArn } from "../config.js";
 import { domainOutputParameters, hostNames, importZone } from "../domain.js";
@@ -688,7 +688,7 @@ export class ApiStack extends SupplyCheckoutStack {
    * role can't reach the table (but for the password reset time,
    * grantPasswordResetRead): it may assume the billing-access role, and
    * read the one Stripe secret key for this environment and mode
-   * (secretsmanager:GetSecretValue on that secret's ARN only). The
+   * (ssm:GetParameter on that parameter's ARN only). The
    * billing-access role, tagged with the path's team and (once Stripe has
    * made it) the team's Stripe customer, may:
    *
@@ -718,7 +718,7 @@ export class ApiStack extends SupplyCheckoutStack {
         [API_ENV.tableName]: table,
         [API_ENV.issuerUrl]: issuerUrl,
         [API_ENV.appUrl]: appOrigin,
-        [STRIPE_ENV.secretId]: stripeSecretName(config.envName, mode),
+        [STRIPE_ENV.secretId]: stripeSecretParameter(config.envName, mode),
         [STRIPE_ENV.mode]: mode,
       },
     });
@@ -817,12 +817,12 @@ export class ApiStack extends SupplyCheckoutStack {
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: ["sts:AssumeRole", "sts:TagSession"], resources: [role.roleArn] }));
     fn.addEnvironment(API_ENV.billingRoleArn, role.roleArn);
-    // The Stripe secret key: this one secret only. It's encrypted with Secrets Manager's
-    // AWS managed key, which needs no KMS grant here
+    // The Stripe secret key: this one parameter only. It's a SecureString under the AWS
+    // managed key alias/aws/ssm, whose key policy allows its use through SSM, so no KMS grant here
     fn.addToRolePolicy(
       new PolicyStatement({
         sid: "ReadStripeSecretKey",
-        actions: ["secretsmanager:GetSecretValue"],
+        actions: ["ssm:GetParameter"],
         resources: [stripeSecretArn({ partition: Aws.PARTITION, region, account: Aws.ACCOUNT_ID }, config.envName, mode)],
       }),
     );
@@ -926,11 +926,11 @@ export class ApiStack extends SupplyCheckoutStack {
       {
         memorySize: 256,
         description: "Stripe's webhook: verifies each event's signature and queues it (ADR 0009)",
-        environment: { [STRIPE_ENV.mode]: mode, [BILLING_ENV.webhookSecretId]: stripeWebhookSecretName(config.envName, mode), [BILLING_ENV.queueUrl]: queue.queueUrl },
+        environment: { [STRIPE_ENV.mode]: mode, [BILLING_ENV.webhookSecretId]: stripeWebhookSecretParameter(config.envName, mode), [BILLING_ENV.queueUrl]: queue.queueUrl },
       },
       "billing",
     );
-    webhook.addToRolePolicy(new PolicyStatement({ sid: "ReadStripeWebhookSecret", actions: ["secretsmanager:GetSecretValue"], resources: [stripeWebhookSecretArn(where, config.envName, mode)] }));
+    webhook.addToRolePolicy(new PolicyStatement({ sid: "ReadStripeWebhookSecret", actions: ["ssm:GetParameter"], resources: [stripeWebhookSecretArn(where, config.envName, mode)] }));
     webhook.addToRolePolicy(new PolicyStatement({ sid: "QueueBillingEvents", actions: ["sqs:SendMessage"], resources: [queue.queueArn] }));
 
     const worker = this.handler(
@@ -940,7 +940,7 @@ export class ApiStack extends SupplyCheckoutStack {
         memorySize: 512,
         timeout: workerTimeout,
         description: "Applies queued Stripe events to teams' plans, seats and status, and emails owners (ADR 0009)",
-        environment: { [API_ENV.tableName]: table, [STRIPE_ENV.secretId]: stripeSecretName(config.envName, mode), [STRIPE_ENV.mode]: mode },
+        environment: { [API_ENV.tableName]: table, [STRIPE_ENV.secretId]: stripeSecretParameter(config.envName, mode), [STRIPE_ENV.mode]: mode },
       },
       "billing",
     );
@@ -948,7 +948,7 @@ export class ApiStack extends SupplyCheckoutStack {
     // Capped, so the nightly reconciliation's fan-out stays under Stripe's rate limit (SEAT_SYNC_MAX_CONCURRENCY)
     worker.addEventSource(new SqsEventSource(seatQueue, { batchSize: 1, reportBatchItemFailures: true, maxConcurrency: SEAT_SYNC_MAX_CONCURRENCY }));
     worker.addEnvironment(BILLING_ENV.seatQueueArn, seatQueue.queueArn);
-    worker.addToRolePolicy(new PolicyStatement({ sid: "ReadStripeSecretKey", actions: ["secretsmanager:GetSecretValue"], resources: [stripeSecretArn(where, config.envName, mode)] }));
+    worker.addToRolePolicy(new PolicyStatement({ sid: "ReadStripeSecretKey", actions: ["ssm:GetParameter"], resources: [stripeSecretArn(where, config.envName, mode)] }));
     // Trial-ending, payment-failed and read-only emails to owners
     grantSendEmail(worker, config);
     const workerFnRole = worker.role;
@@ -1271,18 +1271,18 @@ export class ApiStack extends SupplyCheckoutStack {
     const appPool = this.formatArn({ service: "cognito-idp", resource: "userpool", resourceName: ssm(identity.userPoolId) });
     fn.addToRolePolicy(new PolicyStatement({ sid: "ReadReportSender", actions: ["cognito-idp:AdminGetUser"], resources: [appPool] }));
     fn.addEnvironment(API_ENV.opsRoleArn, role.roleArn);
-    // The ops restricted Stripe key (ADR 0015 §2, supply-checkout-6uw.4): this one secret only, never the
-    // billing functions' secret key. The owner stores it with Secrets Manager's AWS managed key, which
-    // needs no KMS grant; until then a team's detail just has no Stripe part
+    // The ops restricted Stripe key (ADR 0015 §2, supply-checkout-6uw.4): this one parameter only, never the
+    // billing functions' secret key. The owner stores it as a SecureString under the AWS managed key
+    // alias/aws/ssm, which needs no KMS grant; until then a team's detail just has no Stripe part
     const mode = stripeModeOf(config);
     fn.addToRolePolicy(
       new PolicyStatement({
         sid: "ReadOpsStripeKey",
-        actions: ["secretsmanager:GetSecretValue"],
+        actions: ["ssm:GetParameter"],
         resources: [stripeOpsKeySecretArn({ partition: Aws.PARTITION, region: this.region, account: Aws.ACCOUNT_ID }, config.envName, mode)],
       }),
     );
-    fn.addEnvironment(OPS_STRIPE_ENV.secretId, stripeOpsKeySecretName(config.envName, mode));
+    fn.addEnvironment(OPS_STRIPE_ENV.secretId, stripeOpsKeySecretParameter(config.envName, mode));
     fn.addEnvironment(STRIPE_ENV.mode, mode);
 
     // The operator reopen function (supply-checkout-6uw.6). Reopening a team

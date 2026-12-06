@@ -1,4 +1,4 @@
-import { STRIPE_MODES, type StripeMode, stripeOpsKeySecretName, stripeSecretName, stripeWebhookSecretName } from "../../backend/src/billing/names.js";
+import { STRIPE_MODES, type StripeMode, stripeOpsKeySecretParameter, stripeSecretParameter, stripeWebhookSecretParameter } from "../../backend/src/billing/names.js";
 import { MAX_RECEIPT_TRIAL_READS_PER_DAY, RECEIPT_TRIAL_READS_PER_DAY } from "../../backend/src/data/schema.js";
 
 // Where the app deploys. Nothing account-specific is committed: the account
@@ -92,26 +92,26 @@ export interface DeploymentConfig {
 export const stripeModeOf = (config: Pick<DeploymentConfig, "stripeMode">): StripeMode => config.stripeMode ?? "test";
 
 /**
- * The IAM resource for an environment's Stripe secret key in Secrets Manager,
- * in one region (the secret's name is stripeSecretName; a second region gets
- * a replica with the same name, ADR 0010). Secrets Manager ends a secret's ARN
- * with "-" and six random characters, which `??????` matches exactly, so the
- * pattern names this one secret and no other. The account and partition are
- * CloudFormation's (Aws.ACCOUNT_ID, Aws.PARTITION): no account ID is ever
- * written down.
+ * The IAM resource for an environment's Stripe secret key in SSM Parameter
+ * Store, in one region (the parameter's name is stripeSecretParameter, which
+ * starts with a slash, so the ARN is `parameter` followed by the name). SSM has
+ * no replicas: a second region needs its own parameter, created by the owner
+ * (ADR 0010). The ARN is exact, with no wildcard, so it names this one
+ * parameter and no other. The account and partition are CloudFormation's
+ * (Aws.ACCOUNT_ID, Aws.PARTITION): no account ID is ever written down.
  */
 export function stripeSecretArn(where: { readonly partition: string; readonly region: string; readonly account: string }, envName: string, mode: StripeMode): string {
-  return `arn:${where.partition}:secretsmanager:${where.region}:${where.account}:secret:${stripeSecretName(envName, mode)}-??????`;
+  return `arn:${where.partition}:ssm:${where.region}:${where.account}:parameter${stripeSecretParameter(envName, mode)}`;
 }
 
-/** The same for the Stripe webhook endpoint's signing secret (stripeWebhookSecretName). */
+/** The same for the Stripe webhook endpoint's signing secret (stripeWebhookSecretParameter). */
 export function stripeWebhookSecretArn(where: { readonly partition: string; readonly region: string; readonly account: string }, envName: string, mode: StripeMode): string {
-  return `arn:${where.partition}:secretsmanager:${where.region}:${where.account}:secret:${stripeWebhookSecretName(envName, mode)}-??????`;
+  return `arn:${where.partition}:ssm:${where.region}:${where.account}:parameter${stripeWebhookSecretParameter(envName, mode)}`;
 }
 
-/** The same for the ops function's Stripe restricted key (stripeOpsKeySecretName, supply-checkout-6uw.4). */
+/** The same for the ops function's Stripe restricted key (stripeOpsKeySecretParameter, supply-checkout-6uw.4). */
 export function stripeOpsKeySecretArn(where: { readonly partition: string; readonly region: string; readonly account: string }, envName: string, mode: StripeMode): string {
-  return `arn:${where.partition}:secretsmanager:${where.region}:${where.account}:secret:${stripeOpsKeySecretName(envName, mode)}-??????`;
+  return `arn:${where.partition}:ssm:${where.region}:${where.account}:parameter${stripeOpsKeySecretParameter(envName, mode)}`;
 }
 
 interface ContextReader {

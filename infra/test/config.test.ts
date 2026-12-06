@@ -148,12 +148,12 @@ describe("Stripe mode and secret", () => {
     expect(configFromContext(context(cdkContext), {}).stripeMode).toBe("live");
   });
 
-  it("names exactly one secret: the environment's key for the mode, with Secrets Manager's six-character suffix", () => {
+  it("names exactly one parameter: the environment's key for the mode, an exact SSM parameter ARN with no wildcard", () => {
     const where = { partition: "aws", region: EAST, account: "${AWS::AccountId}" };
-    expect(stripeSecretArn(where, "prod", "test")).toBe(`arn:aws:secretsmanager:${EAST}:\${AWS::AccountId}:secret:supply-checkout/prod/stripe/test-secret-key-??????`);
-    expect(stripeWebhookSecretArn(where, "prod", "test")).toBe(`arn:aws:secretsmanager:${EAST}:\${AWS::AccountId}:secret:supply-checkout/prod/stripe/test-webhook-secret-??????`);
-    expect(stripeSecretArn({ ...where, region: WEST }, "staging", "live")).toBe(`arn:aws:secretsmanager:${WEST}:\${AWS::AccountId}:secret:supply-checkout/staging/stripe/live-secret-key-??????`);
-    // The ops function's restricted key (supply-checkout-6uw.4): its own secret, never the billing key's
-    expect(stripeOpsKeySecretArn(where, "prod", "test")).toBe(`arn:aws:secretsmanager:${EAST}:\${AWS::AccountId}:secret:supply-checkout/prod/stripe/test-ops-restricted-key-??????`);
+    expect(stripeSecretArn(where, "prod", "test")).toBe(`arn:aws:ssm:${EAST}:\${AWS::AccountId}:parameter/supply-checkout/prod/stripe/test-secret-key`);
+    expect(stripeWebhookSecretArn(where, "prod", "test")).toBe(`arn:aws:ssm:${EAST}:\${AWS::AccountId}:parameter/supply-checkout/prod/stripe/test-webhook-secret`);
+    expect(stripeSecretArn({ ...where, region: WEST }, "staging", "live")).toBe(`arn:aws:ssm:${WEST}:\${AWS::AccountId}:parameter/supply-checkout/staging/stripe/live-secret-key`);
+    // The ops function's restricted key (supply-checkout-6uw.4): its own parameter, never the billing key's
+    expect(stripeOpsKeySecretArn(where, "prod", "test")).toBe(`arn:aws:ssm:${EAST}:\${AWS::AccountId}:parameter/supply-checkout/prod/stripe/test-ops-restricted-key`);
   });
 });

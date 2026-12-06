@@ -87,8 +87,8 @@ The billing worker's log has `Entitlement drift` for each team, with the fields 
 ```bash
 # The api stack's BillingWorkerFunction (CloudFormation names it; check there if this finds none or two)
 WORKER=$(aws lambda list-functions --query "Functions[?contains(FunctionName, 'BillingWorker')].FunctionName" --output text)
-aws lambda get-function-configuration --function-name "$WORKER" --query 'Environment.Variables.[STRIPE_MODE,STRIPE_SECRET_ID]' --output text
-# Expect: test   supply-checkout/<env>/stripe/test-secret-key. Anything with "live" in it: stop here.
+aws lambda get-function-configuration --function-name "$WORKER" --query 'Environment.Variables.[STRIPE_MODE,STRIPE_SECRET_PARAMETER]' --output text
+# Expect: test   /supply-checkout/<env>/stripe/test-secret-key. Anything with "live" in it: stop here.
 ```
 
 **Dry run 1: replay a message from the dead-letter queue.** Put a message for the test team straight onto the dead-letter queue, as if the worker had given up on it, then replay it:

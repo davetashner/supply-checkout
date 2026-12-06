@@ -134,7 +134,7 @@ export interface OpsHandlerDeps {
   /** Queues a seat sync after a reopen (see the top). */
   readonly seats?: SeatSyncQueue;
   /**
-   * The Stripe client on the ops restricted key, read from Secrets Manager on
+   * The Stripe client on the ops restricted key, read from SSM Parameter Store on
    * first use (stripe-detail.ts). Without it, or if reading it fails, a team's
    * detail comes back with `stripe: { error: "unavailable" }`.
    */

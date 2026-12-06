@@ -1,17 +1,17 @@
 // The Stripe client for the functions that call Stripe, and the catalog script
-// (ADR 0009). The secret key lives in AWS Secrets Manager only
-// (supply-checkout/<env>/stripe/<mode>-secret-key, docs/infrastructure.md
+// (ADR 0009). The secret key lives in SSM Parameter Store only,
+// as a SecureString (/supply-checkout/<env>/stripe/<mode>-secret-key, docs/infrastructure.md
 // "Billing"): a function reads it once, when it first needs it, and keeps the
 // client for an hour so a rotated key is picked up without a deploy.
 //
 // The key is never logged, printed, put in an error or a metric. Every error
-// this file throws about it names the secret and the problem, never the value.
+// this file throws about it names the parameter and the problem, never the value.
 
-import { GetSecretValueCommand, SecretsManagerClient, type SecretsManagerClientConfig } from "@aws-sdk/client-secrets-manager";
+import { GetParameterCommand, SSMClient, type SSMClientConfig } from "@aws-sdk/client-ssm";
 import Stripe from "stripe";
 import { STRIPE_ENV, STRIPE_MODES, type StripeMode } from "./names.js";
 
-export { STRIPE_ENV, STRIPE_MODES, type StripeMode, stripeSecretName } from "./names.js";
+export { STRIPE_ENV, STRIPE_MODES, type StripeMode, stripeSecretParameter } from "./names.js";
 
 // A Stripe secret key (sk_) or restricted key (rk_), test or live
 const KEY = /^(sk|rk)_(test|live)_[A-Za-z0-9]+$/;
@@ -60,16 +60,16 @@ export function requireRestricted(key: string): string {
   return key;
 }
 
-/** Reads a secret's string value by name or ARN. */
+/** Reads a secret's string value by parameter name. */
 export type SecretReader = (secretId: string) => Promise<string | undefined>;
 
 /**
- * How a Secrets Manager client is bounded: 1 second to connect, 3 to answer
+ * How an SSM client is bounded: 1 second to connect, 3 to answer
  * (failing the call, not only warning), 2 tries. cachedSecret shares one
  * pending read among callers, so a read that hung would hold every later
  * request in the container behind it.
  */
-export function secretsManagerClientConfig(region: string | undefined, credentials?: SecretsManagerClientConfig["credentials"]): SecretsManagerClientConfig {
+export function ssmClientConfig(region: string | undefined, credentials?: SSMClientConfig["credentials"]): SSMClientConfig {
   return {
     region,
     maxAttempts: 2,
@@ -78,10 +78,10 @@ export function secretsManagerClientConfig(region: string | undefined, credentia
   };
 }
 
-/** A reader on Secrets Manager in `region`, with the function's own credentials (or the script's). */
-export function secretsManagerReader(region: string | undefined, credentials?: SecretsManagerClientConfig["credentials"]): SecretReader {
-  const client = new SecretsManagerClient(secretsManagerClientConfig(region, credentials));
-  return async (secretId) => (await client.send(new GetSecretValueCommand({ SecretId: secretId }))).SecretString;
+/** A reader on SSM Parameter Store (decrypting SecureStrings) in `region`, with the function's own credentials (or the script's). */
+export function ssmParameterReader(region: string | undefined, credentials?: SSMClientConfig["credentials"]): SecretReader {
+  const client = new SSMClient(ssmClientConfig(region, credentials));
+  return async (name) => (await client.send(new GetParameterCommand({ Name: name, WithDecryption: true }))).Parameter?.Value;
 }
 
 /** The Stripe client every caller uses: the SDK's pinned API version, a short timeout and one retry. */

@@ -296,9 +296,9 @@ describe("npm run stripe-catalog", () => {
   it("dry-runs in test mode by default, with the key from the test secret, never printing it", async () => {
     const r = run(BASE);
     expect(await r.done).toBe(0);
-    expect(r.reads).toEqual([{ region: "test-local-1", profile: "supply-prod", secretId: "supply-checkout/prod/stripe/test-secret-key" }]);
+    expect(r.reads).toEqual([{ region: "test-local-1", profile: "supply-prod", secretId: "/supply-checkout/prod/stripe/test-secret-key" }]);
     expect(r.keys).toEqual([TEST_KEY]);
-    expect(r.out[0]).toBe("Stripe test mode, key from supply-checkout/prod/stripe/test-secret-key (dry run)");
+    expect(r.out[0]).toBe("Stripe test mode, key from /supply-checkout/prod/stripe/test-secret-key (dry run)");
     expect(r.out).toContain(CATALOG.status);
     expect(r.out).toContain("price supply_checkout_starter_monthly: would create");
     expect(r.out).toContain("portal owners: would create");
@@ -329,11 +329,11 @@ describe("npm run stripe-catalog", () => {
   it("refuses a live key without --live, and a test key with it, touching nothing", async () => {
     const live = run(BASE, LIVE_KEY);
     expect(await live.done).toBe(1);
-    expect(live.err[0]).toBe("Refused: supply-checkout/prod/stripe/test-secret-key: The Stripe secret holds a live key, not a test-mode key. Nothing was read from or written to Stripe.");
+    expect(live.err[0]).toBe("Refused: /supply-checkout/prod/stripe/test-secret-key: The Stripe secret holds a live key, not a test-mode key. Nothing was read from or written to Stripe.");
     expect(live.keys).toEqual([]);
     const test = run([...BASE, "--live", "--env", "staging"], TEST_KEY);
     expect(await test.done).toBe(1);
-    expect(test.reads[0]?.secretId).toBe("supply-checkout/staging/stripe/live-secret-key");
+    expect(test.reads[0]?.secretId).toBe("/supply-checkout/staging/stripe/live-secret-key");
     expect(test.err[0]).toContain("holds a test key, not a live-mode key");
     expect([...live.err, ...test.err].join("\n")).not.toMatch(/sk_(live|test)_/);
   });
@@ -341,14 +341,14 @@ describe("npm run stripe-catalog", () => {
   it("uses the live key with --live", async () => {
     const r = run([...BASE, "--live"], LIVE_KEY);
     expect(await r.done).toBe(0);
-    expect(r.out[0]).toBe("Stripe live mode, key from supply-checkout/prod/stripe/live-secret-key (dry run)");
+    expect(r.out[0]).toBe("Stripe live mode, key from /supply-checkout/prod/stripe/live-secret-key (dry run)");
   });
 
   it("says when the secret can't be read", async () => {
-    const r = run(BASE, Object.assign(new Error("User: arn:aws:sts::ACCOUNT:assumed-role/x is not authorized on arn:aws:secretsmanager:r:ACCOUNT:secret:y"), { name: "AccessDeniedException" }));
+    const r = run(BASE, Object.assign(new Error("User: arn:aws:sts::ACCOUNT:assumed-role/x is not authorized on arn:aws:ssm:r:ACCOUNT:parameter/y"), { name: "AccessDeniedException" }));
     expect(await r.done).toBe(1);
     // The error's name only: AWS's message holds ARNs with the account ID
-    expect(r.err).toEqual(["Refused: supply-checkout/prod/stripe/test-secret-key: couldn't read it (AccessDeniedException). Nothing was read from or written to Stripe."]);
+    expect(r.err).toEqual(["Refused: /supply-checkout/prod/stripe/test-secret-key: couldn't read it (AccessDeniedException). Nothing was read from or written to Stripe."]);
     expect(r.err.join("")).not.toContain("ACCOUNT");
   });
 

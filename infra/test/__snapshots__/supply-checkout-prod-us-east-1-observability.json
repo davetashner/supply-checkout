@@ -5084,7 +5084,7 @@
               "Sid": "TableKeyThroughDynamoDb"
             },
             {
-              "Action": "secretsmanager:GetSecretValue",
+              "Action": "ssm:GetParameter",
               "Effect": "Allow",
               "Resource": {
                 "Fn::Join": [
@@ -5094,11 +5094,11 @@
                     {
                       "Ref": "AWS::Partition"
                     },
-                    ":secretsmanager:us-east-1:",
+                    ":ssm:us-east-1:",
                     {
                       "Ref": "AWS::AccountId"
                     },
-                    ":secret:supply-checkout/prod/stripe/test-secret-key-??????"
+                    ":parameter/supply-checkout/prod/stripe/test-secret-key"
                   ]
                 ]
               },
@@ -5187,7 +5187,7 @@
           "Variables": {
             "NODE_OPTIONS": "--enable-source-maps",
             "TABLE_NAME": "supply-checkout-prod-app",
-            "STRIPE_SECRET_ID": "supply-checkout/prod/stripe/test-secret-key",
+            "STRIPE_SECRET_PARAMETER": "/supply-checkout/prod/stripe/test-secret-key",
             "STRIPE_MODE": "test",
             "DELETIONS_BUCKET": {
               "Fn::Join": [
@@ -6122,7 +6122,7 @@
               "Sid": "TableKeyThroughDynamoDb"
             },
             {
-              "Action": "secretsmanager:GetSecretValue",
+              "Action": "ssm:GetParameter",
               "Effect": "Allow",
               "Resource": {
                 "Fn::Join": [
@@ -6132,11 +6132,11 @@
                     {
                       "Ref": "AWS::Partition"
                     },
-                    ":secretsmanager:us-east-1:",
+                    ":ssm:us-east-1:",
                     {
                       "Ref": "AWS::AccountId"
                     },
-                    ":secret:supply-checkout/prod/stripe/test-secret-key-??????"
+                    ":parameter/supply-checkout/prod/stripe/test-secret-key"
                   ]
                 ]
               },
@@ -6206,7 +6206,7 @@
           "Variables": {
             "NODE_OPTIONS": "--enable-source-maps",
             "TABLE_NAME": "supply-checkout-prod-app",
-            "STRIPE_SECRET_ID": "supply-checkout/prod/stripe/test-secret-key",
+            "STRIPE_SECRET_PARAMETER": "/supply-checkout/prod/stripe/test-secret-key",
             "STRIPE_MODE": "test",
             "EMAIL_FROM_ADDRESS": "noreply@supplycheckout.com",
             "EMAIL_CONFIGURATION_SET": "supply-checkout-prod-transactional",

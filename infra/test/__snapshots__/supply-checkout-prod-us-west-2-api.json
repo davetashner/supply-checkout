@@ -2428,7 +2428,7 @@
               }
             },
             {
-              "Action": "secretsmanager:GetSecretValue",
+              "Action": "ssm:GetParameter",
               "Effect": "Allow",
               "Resource": {
                 "Fn::Join": [
@@ -2438,11 +2438,11 @@
                     {
                       "Ref": "AWS::Partition"
                     },
-                    ":secretsmanager:us-west-2:",
+                    ":ssm:us-west-2:",
                     {
                       "Ref": "AWS::AccountId"
                     },
-                    ":secret:supply-checkout/prod/stripe/test-secret-key-??????"
+                    ":parameter/supply-checkout/prod/stripe/test-secret-key"
                   ]
                 ]
               },
@@ -2550,7 +2550,7 @@
             "NODE_OPTIONS": "--enable-source-maps",
             "POWERTOOLS_METRICS_NAMESPACE": "SupplyCheckout",
             "STRIPE_MODE": "test",
-            "STRIPE_SECRET_ID": "supply-checkout/prod/stripe/test-secret-key",
+            "STRIPE_SECRET_PARAMETER": "/supply-checkout/prod/stripe/test-secret-key",
             "SUPPLY_CHECKOUT_ENV": "prod",
             "TABLE_NAME": "supply-checkout-prod-app"
           }
@@ -3302,7 +3302,7 @@
               }
             },
             {
-              "Action": "secretsmanager:GetSecretValue",
+              "Action": "ssm:GetParameter",
               "Effect": "Allow",
               "Resource": {
                 "Fn::Join": [
@@ -3312,11 +3312,11 @@
                     {
                       "Ref": "AWS::Partition"
                     },
-                    ":secretsmanager:us-west-2:",
+                    ":ssm:us-west-2:",
                     {
                       "Ref": "AWS::AccountId"
                     },
-                    ":secret:supply-checkout/prod/stripe/test-webhook-secret-??????"
+                    ":parameter/supply-checkout/prod/stripe/test-webhook-secret"
                   ]
                 ]
               },
@@ -3365,7 +3365,7 @@
             "NODE_OPTIONS": "--enable-source-maps",
             "POWERTOOLS_METRICS_NAMESPACE": "SupplyCheckout",
             "STRIPE_MODE": "test",
-            "STRIPE_WEBHOOK_SECRET_ID": "supply-checkout/prod/stripe/test-webhook-secret",
+            "STRIPE_WEBHOOK_SECRET_PARAMETER": "/supply-checkout/prod/stripe/test-webhook-secret",
             "SUPPLY_CHECKOUT_ENV": "prod"
           }
         },
@@ -3563,7 +3563,7 @@
               ]
             },
             {
-              "Action": "secretsmanager:GetSecretValue",
+              "Action": "ssm:GetParameter",
               "Effect": "Allow",
               "Resource": {
                 "Fn::Join": [
@@ -3573,11 +3573,11 @@
                     {
                       "Ref": "AWS::Partition"
                     },
-                    ":secretsmanager:us-west-2:",
+                    ":ssm:us-west-2:",
                     {
                       "Ref": "AWS::AccountId"
                     },
-                    ":secret:supply-checkout/prod/stripe/test-secret-key-??????"
+                    ":parameter/supply-checkout/prod/stripe/test-secret-key"
                   ]
                 ]
               },
@@ -3660,7 +3660,7 @@
           "Variables": {
             "NODE_OPTIONS": "--enable-source-maps",
             "TABLE_NAME": "supply-checkout-prod-app",
-            "STRIPE_SECRET_ID": "supply-checkout/prod/stripe/test-secret-key",
+            "STRIPE_SECRET_PARAMETER": "/supply-checkout/prod/stripe/test-secret-key",
             "STRIPE_MODE": "test",
             "SEAT_QUEUE_ARN": {
               "Fn::GetAtt": [

@@ -1186,7 +1186,7 @@ describe("scheduled checks", () => {
       ["dynamodb:DeleteItem", "dynamodb:PutItem"],
       "dynamodb:Query",
       ["kms:Decrypt", "kms:DescribeKey"],
-      "secretsmanager:GetSecretValue",
+      "ssm:GetParameter",
       "s3:PutObject",
       "s3:PutObject",
     ]);
@@ -1194,8 +1194,8 @@ describe("scheduled checks", () => {
     expect(found.find((s) => s.Sid === "ReadStripeSecretKey")).toEqual({
       Sid: "ReadStripeSecretKey",
       Effect: "Allow",
-      Action: "secretsmanager:GetSecretValue",
-      Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, `:secretsmanager:${EAST}:`, { Ref: "AWS::AccountId" }, ":secret:supply-checkout/prod/stripe/test-secret-key-??????"]] },
+      Action: "ssm:GetParameter",
+      Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, `:ssm:${EAST}:`, { Ref: "AWS::AccountId" }, ":parameter/supply-checkout/prod/stripe/test-secret-key"]] },
     });
     // Team deletion records only: no reads, deletes or retention changes, and not users/
     expect(found.at(-2)).toEqual({
@@ -1219,7 +1219,7 @@ describe("scheduled checks", () => {
       DELETIONS_REGION: EAST,
       BILLING_RECORDS_BUCKET: { "Fn::Join": ["", [`supply-checkout-prod-billing-records-${EAST}-`, { Ref: "AWS::AccountId" }]] },
       BILLING_RECORDS_REGION: EAST,
-      STRIPE_SECRET_ID: "supply-checkout/prod/stripe/test-secret-key",
+      STRIPE_SECRET_PARAMETER: "/supply-checkout/prod/stripe/test-secret-key",
       STRIPE_MODE: "test",
     });
     const attributes = ["PK", "SK", "GSI1PK", "GSI1SK", "closedAt", "purgeAfter", "purging", "stripeCustomerId", "stripeSubscriptionId", "stripeCancelledFor", "stripeSetAsideFor", "stripeSetAsideReason", "teamId"];
@@ -1425,7 +1425,7 @@ describe("scheduled checks", () => {
     });
     for (const s of found.filter((s) => JSON.stringify(s.Action).includes("dynamodb:GetItem"))) expect(s.Condition, String(s.Sid)).toMatchObject({ StringEquals: { "dynamodb:Select": "SPECIFIC_ATTRIBUTES" } });
     // No Scan, no UpdateItem, no write to a team's or user's partition, no Stripe key
-    expect(JSON.stringify(found)).not.toMatch(/dynamodb:(Scan|UpdateItem|BatchWriteItem|TransactWriteItems)|secretsmanager/);
+    expect(JSON.stringify(found)).not.toMatch(/dynamodb:(Scan|UpdateItem|BatchWriteItem|TransactWriteItems)|secretsmanager|ssm:/);
     // The returns read and the claims never name the same partitions as a team's data
     expect(JSON.stringify(by("DigestRecords"))).not.toContain("TEAM#");
     const [fn] = functions(t).filter((f) => f.FunctionName === "supply-checkout-prod-returns-digest");
