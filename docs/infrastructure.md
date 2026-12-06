@@ -721,14 +721,14 @@ Residual risks, accepted: IAM can't require a condition expression, so a `PutIte
 
 ```bash
 read -r -s -p 'Ops restricted key (rk_test_...): ' KEY; echo
-aws ssm put-parameter --profile supply-prod --region us-east-1 \
+printf %s "$KEY" | aws ssm put-parameter --profile supply-prod --region us-east-1 \
   --type SecureString --name /supply-checkout/prod/stripe/test-ops-restricted-key \
   --description "Stripe restricted key for the ops function (ADR 0015)" \
-  --value "$KEY"
+  --value file:///dev/stdin
 unset KEY
 ```
 
-For live mode, the same with a live key and `live-ops-restricted-key`. To rotate it, roll the key in Stripe and `aws ssm put-parameter --overwrite` the new one under the same name (the same command with `--overwrite`); the function picks it up within an hour. No deploy is needed after either: until the parameter exists, the team's detail just has no Stripe part. Check it with `npm run ops -- team <teamId>` for a team with a subscription: it shows `subscription sub_… active` and its invoices, not `Stripe: unavailable`.
+For live mode, the same with a live key and `live-ops-restricted-key`. To rotate it, roll the key in Stripe (revoking the old one) and store the new one under the same name with the same command plus `--overwrite`; the function picks it up within an hour. SSM keeps a parameter's history, so overwriting leaves the old value readable to administrators through `GetParameterHistory`: rolling the key in Stripe is what makes the old value worthless, so don't treat an overwrite alone as a rotation. No deploy is needed after either: until the parameter exists, the team's detail just has no Stripe part. Check it with `npm run ops -- team <teamId>` for a team with a subscription: it shows `subscription sub_… active` and its invoices, not `Stripe: unavailable`.
 
 **The CLI.** `npm run ops` (`scripts/ops.mjs`) is the operators' terminal client; the [operator page](#the-operator-page) does the team and comp commands in a browser:
 
@@ -1074,14 +1074,23 @@ Stripe Billing, in live mode in prod since `supply-checkout-8jc.49` (`stripeMode
 **Moving the keys from Secrets Manager to Parameter Store (the owner, once, before the deploy that reads them; `supply-checkout-6uue`).** The functions read the six parameters and have no Secrets Manager fallback, so create all of them in us-east-1 before this deploys, copying from the existing secrets without a value reaching the screen or your shell history (the values stay inside the command substitution):
 
 ```bash
+(
+set -eu
 for kind in secret-key webhook-secret ops-restricted-key; do for mode in live test; do
   name=supply-checkout/prod/stripe/$mode-$kind
-  aws ssm put-parameter --profile supply-prod --region us-east-1 --type SecureString --name "/$name" \
-    --value "$(aws secretsmanager get-secret-value --profile supply-prod --region us-east-1 --secret-id "$name" --query SecretString --output text)"
+  value=$(aws secretsmanager get-secret-value --profile supply-prod --region us-east-1 --secret-id "$name" --query SecretString --output text)
+  case "$value" in
+    ""|None) echo "Stopped: $name is empty or missing" >&2; exit 1 ;;
+    sk_*|rk_*|whsec_*|"{"*) ;;
+    *) echo "Stopped: $name doesn't look like a Stripe key" >&2; exit 1 ;;
+  esac
+  printf %s "$value" | aws ssm put-parameter --profile supply-prod --region us-east-1 --type SecureString --name "/$name" --value file:///dev/stdin
 done; done
+)
 ```
 
-A secret stored as a JSON object keeps working (`keyFromSecret` and `webhookSecretFrom` accept one field holding the key). For a new setup with no secret to copy, create each parameter from a prompt instead: `read -r -s -p 'Value: ' VALUE; echo`, then `aws ssm put-parameter --profile supply-prod --region us-east-1 --type SecureString --name /supply-checkout/<env>/stripe/<mode>-<kind> --value "$VALUE"; unset VALUE`. To rotate a value, run `put-parameter` again with `--overwrite`; functions pick it up within an hour. After the deploy, check it (a checkout, a webhook delivery, the ops team detail), then delete the old secrets (a later bead, `supply-checkout-algh`; don't delete them before).
+
+The loop (a subshell, so a stop doesn't close your terminal) stops at the first secret that is empty, `None` or not a Stripe key (`sk_`, `rk_`, `whsec_`) or JSON object, and never prints a value; it pipes each one to the CLI (`printf %s`, because `file://` keeps trailing newlines) so it's never in a command line. A secret stored as a JSON object keeps working (`keyFromSecret` and `webhookSecretFrom` accept one field holding the key). For a new setup with no secret to copy, create each parameter from a prompt instead: `read -r -s -p 'Value: ' VALUE; echo`, then `printf %s "$VALUE" | aws ssm put-parameter --profile supply-prod --region us-east-1 --type SecureString --name /supply-checkout/<env>/stripe/<mode>-<kind> --value file:///dev/stdin; unset VALUE`. To rotate a value, roll the key (or the webhook's signing secret) in Stripe, revoking the old one, then run the same `put-parameter` with `--overwrite`; functions pick it up within an hour. SSM keeps history, so an overwrite leaves the old value readable to administrators through `GetParameterHistory`: the rolling in Stripe is the rotation, the overwrite only gives the functions the new value. After the deploy, check it (a checkout, a webhook delivery, the ops team detail), then delete the old secrets (a later bead, `supply-checkout-algh`; don't delete them before).
 
 **Products and prices.** `backend/src/billing/catalog.ts` is the catalog, as decided in `supply-checkout-akz`: ADR 0009's proposal, Starter at $9 a month including 3 seats then $3 a seat, and annual at 10 months' price. Each plan is one Stripe product with an ID we choose, and one graduated tiered price per interval (a flat amount for the included seats, then per seat; the subscription's quantity is the seat count), found by its **lookup key**. No price ID is written down anywhere: the billing function looks prices up by lookup key and keeps them for 10 minutes. `npm run stripe-catalog` (`backend/scripts/stripe-catalog.ts`) makes Stripe match the catalog. It's idempotent: a product or price that matches is left alone, a product's name or description is updated in place, and a price whose amounts changed (Stripe can't edit those) is replaced by a new one that takes over the lookup key, with the old one archived. So running it twice leaves one product per plan and one price per plan and interval. Without `--apply` it's a dry run. Without `--live` it reads the test parameter and refuses anything but a test-mode key; with `--live` it reads the live parameter and refuses anything but a live key.
 
@@ -1154,7 +1163,7 @@ A read-only team's context has `subscriptionEnded` (and `readOnlyReason`), and `
 
 Nothing else writes either field: the seat sync, the close-time cancellation and the purge only read them (the first two skip a subscription that isn't the customer's, `not_ours`, and the purge sets it aside, `CustomerMismatch`), the ops function and `scripts/ops.mjs` only show them, the backfills don't touch them, and a restore's copy-back puts back the team's own earlier `META` item whole. Stripe never moves a subscription to another customer, and a Stripe key or mode mismatch makes the subscription "not found", not another customer's. So the purge's `CustomerMismatch` ([journeys.md](journeys.md), "Closed-team subscription set aside: what to do") means a hand edit of the team's `META` item or corrupted data, not a path in the app. The tests: `backend/test/billing-ddb.test.ts` ("refuses another customer's subscription"), `backend/test/billing-worker.test.ts` and `backend/test/billing-seats.test.ts`.
 
-**The Stripe endpoint.** In the sandbox, the event destination `supply-checkout-prod-billing` sends to `https://api.supplycheckout.com/billing/webhook` on API version `2026-08-26.dahlia` (the `stripe` package's), subscribed to exactly: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid` and `invoice.payment_failed` (`BILLING_EVENTS` in `backend/src/billing/names.ts`). Its signing secret (`whsec_…`) is stored as a plain SecureString parameter at `/supply-checkout/prod/stripe/test-webhook-secret` in us-east-1. If the parameter is missing or wrong, every webhook fails (500 without it, 400 and the Webhook signature failures alarm with the wrong one), and Stripe retries for 3 days. Another environment, or live mode, needs its own destination and parameter (`/supply-checkout/<env>/stripe/<mode>-webhook-secret`), subscribed to the same events. Rotating: roll the secret in Stripe and update the stored value; functions pick it up within an hour, so keep Stripe's overlap window at least that long. Adding an event to `BILLING_EVENTS` means adding it to the destination too.
+**The Stripe endpoint.** In the sandbox, the event destination `supply-checkout-prod-billing` sends to `https://api.supplycheckout.com/billing/webhook` on API version `2026-08-26.dahlia` (the `stripe` package's), subscribed to exactly: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid` and `invoice.payment_failed` (`BILLING_EVENTS` in `backend/src/billing/names.ts`). Its signing secret (`whsec_…`) is stored as a plain SecureString parameter at `/supply-checkout/prod/stripe/test-webhook-secret` in us-east-1. If the parameter is missing or wrong, every webhook fails (500 without it, 400 and the Webhook signature failures alarm with the wrong one), and Stripe retries for 3 days. Another environment, or live mode, needs its own destination and parameter (`/supply-checkout/<env>/stripe/<mode>-webhook-secret`), subscribed to the same events. Rotating: roll the secret in Stripe (revoking the old one) and `put-parameter --overwrite` the new value (SSM keeps history, so the old value stays readable to administrators through `GetParameterHistory`; only the roll in Stripe makes it worthless); functions pick it up within an hour, so keep Stripe's overlap window at least that long. Adding an event to `BILLING_EVENTS` means adding it to the destination too.
 
 **Testing after a deploy** (sandbox):
 
