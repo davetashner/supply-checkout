@@ -22,8 +22,7 @@ import {
   DEFAULT_COST_ANOMALY_USD,
   DEFAULT_MONTHLY_BUDGET_USD,
 } from "../lib/observability/cost-alerts.js";
-import { DASHBOARD_METRICS_LIMIT } from "../lib/observability/dashboard.js";
-import { BEDROCK_SPEND_ALARM_USD_PER_DAY, journeyAlarmSpecs, NEEDS_ATTENTION_PERIOD, NEEDS_ATTENTION_PERIODS, RECEIPT_READS_ALARM_PER_DAY, SET_ASIDE_INCIDENT_AT } from "../lib/observability/journey-alarms.js";
+import { BEDROCK_SPEND_ALARM_USD_PER_DAY, journeyAlarmSpecs, NEEDS_ATTENTION_PERIOD, NEEDS_ATTENTION_PERIODS, RECEIPT_READS_ALARM_PER_DAY } from "../lib/observability/journey-alarms.js";
 import {
   OPS_DOWN_PERCENT,
   ROUTER_FAILING_ABOVE,
@@ -60,7 +59,6 @@ import {
   RETURNS_DIGEST_MINUTE_UTC,
   RETURNS_DIGEST_SILENT_ALARM_DAYS,
   SEAT_RECONCILE_SILENT_ALARM_DAYS,
-  STRIPE_DELETION_RETRY_ALARM_HOURS,
   STRIPE_DELETION_STUCK_DAYS,
   STUCK_IMPORT_AFTER_MINUTES,
 } from "../../backend/src/ops/names.js";
@@ -134,15 +132,11 @@ const ALARM_IDS = [
   "functions-failing",
   "api-errors",
   "api-slow",
-  "functions-throttled",
-  "database-errors",
-  "database-throttled",
   "needs-attention",
   "security-attention",
   "security-notices-dropped",
   "sign-in-trigger-failing",
   "sign-up-trigger-failing",
-  "welcome-email-function-failing",
   "welcome-emails-dropped",
   "imports-stuck",
   "near-sending-limit",
@@ -152,23 +146,18 @@ const ALARM_IDS = [
   "email-complaints",
   "email-events-dropped",
   "writes-rejected",
-  "live-updates-failing",
   "live-updates-delayed",
   "live-updates-dropped",
   "receipt-reading-failing",
   "receipt-volume-high",
-  "receipt-trials-near-limit",
   "bedrock-spend-high",
   "checkout-broken",
   "billing-portal-broken",
   "webhook-signature-failures",
   "billing-events-stuck",
-  "billing-events-late",
   "seat-syncs-stuck",
   "deletion-overdue",
   "closed-team-subscription-set-aside",
-  "closed-team-subscriptions-set-aside-many",
-  "stripe-customer-deletion-retrying",
   "stripe-customer-deletion-stuck",
   "lapse-closures-high",
   "lapse-job-out-of-time",
@@ -178,18 +167,22 @@ const ALARM_IDS = [
 const PRIMARY_ONLY_ALARM_IDS = [
   "sign-in-trigger-failing",
   "sign-up-trigger-failing",
-  "welcome-email-function-failing",
   "welcome-emails-dropped",
   "imports-stuck",
   "near-sending-limit",
   "deletion-overdue",
   "closed-team-subscription-set-aside",
-  "closed-team-subscriptions-set-aside-many",
-  "stripe-customer-deletion-retrying",
   "stripe-customer-deletion-stuck",
   "lapse-closures-high",
   "lapse-job-out-of-time",
 ];
+
+describe("no dashboard (removed for cost, supply-checkout-oxua)", () => {
+  it("has no CloudWatch dashboard in any region's observability stack", () => {
+    const { region } = build();
+    for (const r of [EAST, WEST]) Template.fromStack(region(r).observability).resourceCountIs("AWS::CloudWatch::Dashboard", 0);
+  });
+});
 
 describe("alarm topics", () => {
   it("has a P1 and a P2 topic, encrypted with a rotating key that CloudWatch may use, refusing plain HTTP", () => {
@@ -652,14 +645,11 @@ describe("Report received (supply-checkout-bmsh.4)", () => {
   it("is a pure alarm: reports are a customer metric (skipped for test teams), and it adds no IAM, wildcard policy or topic", () => {
     expect(TEST_SKIPPED_METRICS).toContain(BusinessMetric.FeedbackReceived);
     expect(NEEDS_ATTENTION_METRICS).not.toContain(BusinessMetric.FeedbackReceived);
-    const spec = journeyAlarmSpecs(EAST, "t", "api", "prod").find((s) => s.id === "report-received");
+    const spec = journeyAlarmSpecs(EAST, "api", "prod").find((s) => s.id === "report-received");
     expect(spec).toMatchObject({ severity: "P2", threshold: 0, alarmOnly: true });
     expect(spec?.primaryOnly).toBeUndefined();
     // The same two topics as before
     observability().resourceCountIs("AWS::SNS::Topic", 2);
-    // And the dashboard doesn't graph it (the free tier's 50 metrics, #735)
-    const dashboards = Object.values(observability().findResources("AWS::CloudWatch::Dashboard"));
-    expect(JSON.stringify(dashboards)).not.toContain(BusinessMetric.FeedbackReceived);
   });
 });
 
@@ -671,7 +661,7 @@ describe("journey alarms (docs/journeys.md)", () => {
       const alarms = Object.values(t.findResources("AWS::CloudWatch::Alarm"))
         .map((a) => a.Properties)
         .filter((a) => a.AlarmName !== "supply-checkout-prod-p2-seat-reconcile-not-running" && a.AlarmName !== "supply-checkout-prod-p2-returns-digest-not-running" && !/operator-audit|operator-group|deletion-record|photo-downloads|support-smtp|site-down|web-router|ops-page-down|rum-events/.test(String(a.AlarmName)));
-      const specs = journeyAlarmSpecs(r, "t", "api", "prod").filter((s) => r === config.primaryRegion || !s.primaryOnly);
+      const specs = journeyAlarmSpecs(r, "api", "prod").filter((s) => r === config.primaryRegion || !s.primaryOnly);
       expect(alarms.map((a) => a.AlarmName).sort()).toEqual(
         specs.map((s) => `supply-checkout-prod-${s.severity.toLowerCase()}-${s.id}`).sort(),
       );
@@ -693,7 +683,7 @@ describe("journey alarms (docs/journeys.md)", () => {
   });
 
   it("creates the alarms on the scheduled checks' and the purge's gauges in the primary region only, where they run", () => {
-    expect(journeyAlarmSpecs(EAST, "t", "api", "prod").filter((s) => s.primaryOnly).map((s) => s.id).sort()).toEqual([...PRIMARY_ONLY_ALARM_IDS].sort());
+    expect(journeyAlarmSpecs(EAST, "api", "prod").filter((s) => s.primaryOnly).map((s) => s.id).sort()).toEqual([...PRIMARY_ONLY_ALARM_IDS].sort());
     const names = (r: string) => Object.values(observability(r).findResources("AWS::CloudWatch::Alarm")).map((a) => String(a.Properties.AlarmName));
     const east = names(EAST);
     const west = names(WEST);
@@ -786,18 +776,6 @@ describe("journey alarms (docs/journeys.md)", () => {
         Match.objectLike({ Id: "d", MetricStat: Match.objectLike({ Metric: Match.objectLike({ MetricName: "ReceiptReads" }), Period: 900 }) }),
       ]),
     });
-  });
-
-  it("adds up DynamoDB system errors on the app table over every operation, filling gaps", () => {
-    const t = observability();
-    const [alarm] = Object.values(t.findResources("AWS::CloudWatch::Alarm", { Properties: { AlarmName: "supply-checkout-prod-p1-database-errors" } }));
-    const [expr, ...metrics] = alarm.Properties.Metrics;
-    const suffix = EAST.replaceAll("-", "_");
-    expect(expr.Expression).toMatch(new RegExp(`^FILL\\(e0_${suffix}, 0\\)( \\+ FILL\\(e\\d_${suffix}, 0\\))+$`));
-    expect(metrics.length).toBeLessThanOrEqual(9); // an alarm takes at most 10 metrics
-    for (const m of metrics) {
-      expect(m.MetricStat.Metric.Dimensions).toContainEqual({ Name: "TableName", Value: "supply-checkout-prod-app" });
-    }
   });
 });
 
@@ -920,15 +898,6 @@ describe("live update alarms", () => {
   it("watch the stream consumer's publishes, its iterator age and its dead-letter queue, by name", () => {
     const t = observability();
     t.hasResourceProperties("AWS::CloudWatch::Alarm", {
-      AlarmName: "supply-checkout-prod-p2-live-updates-failing",
-      Threshold: 1,
-      Metrics: Match.arrayWith([
-        Match.objectLike({ Expression: "IF(d >= 20, 100 * FILL(n, 0) / d, 0)" }),
-        Match.objectLike({ Id: "n", MetricStat: Match.objectLike({ Metric: Match.objectLike({ MetricName: "LiveUpdateFailures" }), Period: 600 }) }),
-        Match.objectLike({ Id: "d", MetricStat: Match.objectLike({ Metric: Match.objectLike({ MetricName: "LiveUpdates" }), Period: 600 }) }),
-      ]),
-    });
-    t.hasResourceProperties("AWS::CloudWatch::Alarm", {
       AlarmName: "supply-checkout-prod-p2-live-updates-delayed",
       Namespace: "AWS/Lambda",
       MetricName: "IteratorAge",
@@ -984,11 +953,11 @@ describe("RUM cost guard (supply-checkout-3sv.7)", () => {
     Stat: "SampleCount",
   };
 
-  it("counts the events the app monitor ingests in an hour: P2 well above real traffic, P1 at ten times that", () => {
+  it("counts the events the app monitor ingests in an hour: P1 at ten times the surge level (the P2 surge alarm was dropped for cost, supply-checkout-oxua)", () => {
     const t = observability(EAST);
-    const surge = rumAlarm(t, "supply-checkout-prod-p2-rum-events-surge");
+    expect(rumAlarm(t, "supply-checkout-prod-p2-rum-events-surge")).toBeUndefined();
     const flood = rumAlarm(t, "supply-checkout-prod-p1-rum-events-flood");
-    for (const [a, topic, threshold] of [[surge, /^AlarmTopicsP2/, RUM_EVENTS_SURGE_PER_HOUR], [flood, /^AlarmTopicsP1/, RUM_EVENTS_FLOOD_PER_HOUR]] as const) {
+    for (const [a, topic, threshold] of [[flood, /^AlarmTopicsP1/, RUM_EVENTS_FLOOD_PER_HOUR]] as const) {
       expect(a).toBeDefined();
       expect(a.Metrics).toHaveLength(1);
       expect(a.Metrics[0].MetricStat).toEqual(events);
@@ -1041,18 +1010,6 @@ describe("alarms added with the email code routes, the live update budget, team 
       ComparisonOperator: "GreaterThanThreshold",
       AlarmActions: [{ Ref: Match.stringLikeRegexp("^AlarmTopicsP2") }],
       AlarmDescription: Match.stringLikeRegexp("^P2 Welcome emails dropped \\(J1"),
-    });
-    // A try that died (a timeout) after claiming counts nothing else
-    t.hasResourceProperties("AWS::CloudWatch::Alarm", {
-      AlarmName: "supply-checkout-prod-p2-welcome-email-function-failing",
-      Namespace: "AWS/Lambda",
-      MetricName: "Errors",
-      Dimensions: [{ Name: "FunctionName", Value: "supply-checkout-prod-welcome-email" }],
-      Statistic: "Sum",
-      Period: 900,
-      Threshold: 0,
-      ComparisonOperator: "GreaterThanThreshold",
-      AlarmActions: [{ Ref: Match.stringLikeRegexp("^AlarmTopicsP2") }],
     });
   });
 
@@ -1125,32 +1082,9 @@ describe("alarms added with the email code routes, the live update budget, team 
     expect(onCount).toEqual([]);
   });
 
-  it("treats many closed teams set aside at once as an incident, P1, on the same gauge (J7, J11, supply-checkout-8jc.37)", () => {
-    observability().hasResourceProperties("AWS::CloudWatch::Alarm", {
-      AlarmName: "supply-checkout-prod-p1-closed-team-subscriptions-set-aside-many",
-      Metrics: [Match.objectLike({ MetricStat: Match.objectLike({ Metric: Match.objectLike({ MetricName: BusinessMetric.ClosedTeamsSetAside }), Stat: "Maximum", Period: 2 * PURGE_EVERY_HOURS * 3600 }) })],
-      // At SET_ASIDE_INCIDENT_AT or more
-      Threshold: SET_ASIDE_INCIDENT_AT - 1,
-      ComparisonOperator: "GreaterThanThreshold",
-      TreatMissingData: "notBreaching",
-      AlarmActions: [{ Ref: Match.stringLikeRegexp("^AlarmTopicsP1") }],
-      AlarmDescription: Match.stringLikeRegexp("^P1 Many closed-team subscriptions set aside \\(J7, J11.*key or mode mismatch"),
-    });
-    expect(SET_ASIDE_INCIDENT_AT).toBe(5);
-  });
-
-  it("alarms on a purged team's Stripe customer still queued for deletion after a day (P2) and after a week (P1), on the purge's gauge (J7, J11, supply-checkout-8jc.42)", () => {
+  it("alarms on a purged team's Stripe customer still queued for deletion after a week (P1; the day-old P2 was dropped for cost, supply-checkout-oxua), on the purge's gauge (J7, J11, supply-checkout-8jc.42)", () => {
     const t = observability();
     const oldest = [Match.objectLike({ MetricStat: Match.objectLike({ Metric: Match.objectLike({ MetricName: BusinessMetric.StripeCustomerDeletionOldestHours }), Stat: "Maximum", Period: 2 * PURGE_EVERY_HOURS * 3600 }) })];
-    t.hasResourceProperties("AWS::CloudWatch::Alarm", {
-      AlarmName: "supply-checkout-prod-p2-stripe-customer-deletion-retrying",
-      Metrics: oldest,
-      Threshold: STRIPE_DELETION_RETRY_ALARM_HOURS,
-      ComparisonOperator: "GreaterThanThreshold",
-      TreatMissingData: "notBreaching",
-      AlarmActions: [{ Ref: Match.stringLikeRegexp("^AlarmTopicsP2") }],
-      AlarmDescription: Match.stringLikeRegexp("^P2 Stripe customer deletion retrying \\(J7, J11.*deleted a closed team's data on schedule.*deletion record"),
-    });
     t.hasResourceProperties("AWS::CloudWatch::Alarm", {
       AlarmName: "supply-checkout-prod-p1-stripe-customer-deletion-stuck",
       Metrics: oldest,
@@ -1160,7 +1094,6 @@ describe("alarms added with the email code routes, the live update budget, team 
       AlarmActions: [{ Ref: Match.stringLikeRegexp("^AlarmTopicsP1") }],
       AlarmDescription: Match.stringLikeRegexp("^P1 Stripe customer deletion stuck \\(J7, J11.*by hand in the Stripe Dashboard"),
     });
-    expect(STRIPE_DELETION_RETRY_ALARM_HOURS).toBe(24);
     expect(STRIPE_DELETION_STUCK_DAYS).toBe(7);
   });
 
@@ -1763,85 +1696,6 @@ describe("operator group watch (supply-checkout-3sv.5)", () => {
   });
 });
 
-describe("dashboard", () => {
-  const body = (template: Template) => {
-    const [dash] = Object.values(template.findResources("AWS::CloudWatch::Dashboard"));
-    // Join the Fn::Join parts that are plain strings; the rest are alarm ARNs and the region
-    return (dash.Properties.DashboardBody["Fn::Join"][1] as unknown[]).filter((p) => typeof p === "string").join("");
-  };
-
-  it("is in the primary region only", () => {
-    const { region } = build();
-    Template.fromStack(region(EAST).observability).resourceCountIs("AWS::CloudWatch::Dashboard", 1);
-    Template.fromStack(region(WEST).observability).resourceCountIs("AWS::CloudWatch::Dashboard", 0);
-    Template.fromStack(region(EAST).observability).hasResourceProperties("AWS::CloudWatch::Dashboard", {
-      DashboardName: "supply-checkout-prod",
-    });
-  });
-
-  it("shows traffic, errors, latency, Needs attention and the runbooks' business metrics, split by region", () => {
-    const text = body(observability());
-    for (const title of ["Needs attention and Security attention: rare events", "API: requests, 4xx and 5xx", "Lambda: invocations, errors and throttles", "API: p95 latency (ms)", "Operators: audit watch heartbeats"]) {
-      expect(text).toContain(title);
-    }
-    // Which events add to Needs attention, beside its graph
-    for (const name of [...NEEDS_ATTENTION_METRICS, ...NEEDS_ATTENTION_ONCE_A_DAY, ...SECURITY_ATTENTION_METRICS]) expect(text).toContain(`\`${name}\``);
-    expect(text).toContain("When Needs attention fires");
-    expect(text).toContain("When Security attention fires");
-    expect(text).toContain("doesn't email again");
-    const shown = [
-      BusinessMetric.NeedsAttention,
-      BusinessMetric.SecurityAttention,
-      BusinessMetric.Checkouts,
-      BusinessMetric.Returns,
-      BusinessMetric.Writes,
-      BusinessMetric.ConditionalWriteConflicts,
-      BusinessMetric.LiveUpdates,
-      BusinessMetric.LiveUpdateFailures,
-      BusinessMetric.LiveUpdatesDeferred,
-      BusinessMetric.SignUps,
-      BusinessMetric.InvitesSent,
-      BusinessMetric.ReceiptReads,
-      BusinessMetric.ReceiptReadFailures,
-      BusinessMetric.CheckoutSessionErrors,
-      BusinessMetric.WebhookSignatureFailures,
-      BusinessMetric.EmailBounces,
-      BusinessMetric.OperatorAuditWatchHeartbeat,
-    ];
-    for (const r of config.regions) {
-      for (const name of shown) expect(text).toContain(`["SupplyCheckout","${name}","Region","${r}",{"label":"${name} (${r})","region":"${r}"`);
-      expect(text).toContain(`Lambda Invocations (${r})`);
-    }
-    for (const name of [BusinessMetric.ClosedTeamsOverdue, BusinessMetric.ClosedTeamsSetAside, BusinessMetric.StripeCustomerDeletionOldestHours]) {
-      expect(text).toContain(`["SupplyCheckout","${name}","Region","${EAST}",{"label":"${name} (${EAST})","region":"${EAST}","stat":"Maximum"`);
-    }
-    // The primary region's API by its ID; the other region's by search, which it can't name
-    expect(text).toContain('"AWS/ApiGateway","Count","ApiId"');
-    expect(text).toContain(`API requests (${WEST})`);
-    expect(text).not.toContain(`API requests (${EAST})`);
-  });
-
-  it("shows the web app's alarms and a row of CloudFront graphs", () => {
-    const t = observability();
-    const [dash] = Object.values(t.findResources("AWS::CloudWatch::Dashboard"));
-    const all = JSON.stringify(dash.Properties.DashboardBody);
-    for (const id of ["sitedown", "webrouterfailing", "opspagedown"]) expect(all).toMatch(new RegExp(`"WebAlarms${id}[0-9A-F]{8}","Arn"`));
-    const text = body(t);
-    for (const title of ["Web: CloudFront requests and 5xx rate %", "Web: router errors and throttles", "Operator page: requests and 5xx rate %"]) {
-      expect(text).toContain(title);
-    }
-    expect(text).toContain('"AWS/CloudFront","5xxErrorRate","DistributionId"');
-    expect(text).toContain('"AWS/CloudFront","FunctionExecutionErrors","FunctionName"');
-  });
-
-  it("follows the configured regions", () => {
-    const { region } = build({}, { regions: [EAST] });
-    const text = body(Template.fromStack(region(EAST).observability));
-    expect(text).toContain(`(${EAST})`);
-    expect(text).not.toContain(WEST);
-  });
-});
-
 /**
  * What CloudWatch bills for (supply-checkout-7pe.1), counted in the templates
  * prod deploys: cdk.json's context and the deployed regions
@@ -1852,7 +1706,7 @@ describe("dashboard", () => {
  *   1 for an alarm on one metric, else each MetricStat in its Metrics (metric
  *   math expressions themselves are free). An anomaly detection band adds 2,
  *   and a high-resolution alarm (a period under a minute) costs 3 times as much.
- *   The limit is 76 metrics (about $6.60 a month, half of before) plus 2, from
+ *   The limit is now 64 metrics (about $5.40 a month; it was 80, 76 plus 2, from
  *   the security reviews of supply-checkout-7pe.1, plus 1 for the daily returns
  *   digest (supply-checkout-phhw): its metric in Needs attention, and a
  *   "not running" alarm on its own gauge (as the seat reconciliation's). An alarm already in ALARM
@@ -1862,12 +1716,11 @@ describe("dashboard", () => {
  *   keeps its own alarm (1), because a user can make SecurityNoticeFailures
  *   on demand and hold Security attention in ALARM, while nothing but a
  *   rewritten deletion record can set that one off.
- * - A dashboard is free up to DASHBOARD_METRICS_LIMIT metrics (3 of them), and
- *   $3 a month over it: every metric a graph names, each time it's named, an
- *   expression's own metrics included. A SEARCH can match any number, so the
- *   deployed dashboard has none.
+ * - There is no dashboard and no WAF web ACL: both were removed for cost
+ *   (supply-checkout-oxua), with the duplicate component alarms (15 alarm
+ *   metrics, about $1.50 a month).
  */
-const ALARM_METRICS_LIMIT = 80;
+const ALARM_METRICS_LIMIT = 64;
 
 type Json = Record<string, unknown>;
 
@@ -1882,23 +1735,7 @@ function alarmMetricCount(alarm: Json): number {
   return (stats + 2 * bands) * highResolution;
 }
 
-/** A dashboard body's metrics as billed, with every token (an alarm's ARN, the region) as a placeholder. */
-function dashboardMetricCount(dashboard: Json): number {
-  const raw = (dashboard.Properties as Json).DashboardBody as string | { "Fn::Join": [string, unknown[]] };
-  const text = typeof raw === "string" ? raw : raw["Fn::Join"][1].map((p) => (typeof p === "string" ? p : "TOKEN")).join("");
-  const body = JSON.parse(text) as { widgets: { properties: { metrics?: unknown[][] } }[] };
-  let count = 0;
-  for (const widget of body.widgets) {
-    for (const row of widget.properties.metrics ?? []) {
-      const first = row[0];
-      if (typeof first === "string") count += 1;
-      else if (String((first as Json).expression).includes("SEARCH")) count += Number.POSITIVE_INFINITY;
-    }
-  }
-  return count;
-}
-
-describe("CloudWatch cost: alarm and dashboard metrics in prod (supply-checkout-7pe.1)", () => {
+describe("CloudWatch cost: alarm metrics in prod (supply-checkout-7pe.1, supply-checkout-oxua)", () => {
   const app = testApp();
   const deployed = configFromContext(app.node);
   const stacks = addSupplyCheckout(app, deployed);
@@ -1915,8 +1752,6 @@ describe("CloudWatch cost: alarm and dashboard metrics in prod (supply-checkout-
     expect(alarmMetricCount({ Properties: { MetricName: "x", Period: 10 } })).toBe(3);
     expect(alarmMetricCount({ Properties: { Metrics: [{ Expression: "a + b" }, { MetricStat: { Period: 300 } }, { MetricStat: { Period: 300 } }] } })).toBe(2);
     expect(alarmMetricCount({ Properties: { Metrics: [{ Expression: "ANOMALY_DETECTION_BAND(m, 2)" }, { MetricStat: { Period: 300 } }] } })).toBe(3);
-    expect(dashboardMetricCount({ Properties: { DashboardBody: JSON.stringify({ widgets: [{ properties: { metrics: [["NS", "M"], [{ expression: "SEARCH('{NS}', 'Sum', 300)" }]] } }] }) } })).toBe(Number.POSITIVE_INFINITY);
-    expect(dashboardMetricCount({ Properties: { DashboardBody: JSON.stringify({ widgets: [{ properties: { metrics: [["NS", "M"], [{ expression: "m1 + m2" }], ["NS", "N"]] } }, { properties: {} }] }) } })).toBe(2);
   });
 
   it(`read at most ${ALARM_METRICS_LIMIT} alarm metrics, every P1 alarm included`, () => {
@@ -1928,7 +1763,6 @@ describe("CloudWatch cost: alarm and dashboard metrics in prod (supply-checkout-
     expect(p1).toEqual({
       "functions-failing": 2,
       "api-errors": 2,
-      "database-errors": 7,
       "sign-in-trigger-failing": 2,
       "sign-up-trigger-failing": 2,
       "email-bouncing": 1,
@@ -1937,7 +1771,6 @@ describe("CloudWatch cost: alarm and dashboard metrics in prod (supply-checkout-
       "billing-portal-broken": 1,
       "webhook-signature-failures": 1,
       "billing-events-stuck": 1,
-      "closed-team-subscriptions-set-aside-many": 1,
       "stripe-customer-deletion-stuck": 1,
       "site-down": 2,
       "web-router-failing": 3,
@@ -1947,12 +1780,6 @@ describe("CloudWatch cost: alarm and dashboard metrics in prod (supply-checkout-
     });
   });
 
-  it(`keep the dashboard within the free tier's ${DASHBOARD_METRICS_LIMIT} metrics`, () => {
-    const dashboards = templates.flatMap((t) => Object.values(t.findResources("AWS::CloudWatch::Dashboard")));
-    expect(dashboards).toHaveLength(1);
-    expect(dashboardMetricCount(dashboards[0])).toBeLessThanOrEqual(DASHBOARD_METRICS_LIMIT);
-    expect(DASHBOARD_METRICS_LIMIT).toBe(50);
-  });
 });
 
 describe("defaults for every function and log group", () => {
@@ -2920,7 +2747,6 @@ describe("operator audit watch (supply-checkout-6uw.5)", () => {
       TreatMissingData: "notBreaching",
     });
     expect(alarm?.AlarmActions[0].Ref).toMatch(/^AlarmTopicsP2/);
-    expect(JSON.stringify(Object.values(t.findResources("AWS::CloudWatch::Dashboard"))[0])).toMatch(/"OperatorAuditWatchDropped[0-9A-F]+","Arn"/);
   });
 
   it("gives the watch no table access: only the stream, and the table key through DynamoDB", () => {
@@ -2946,7 +2772,7 @@ describe("operator audit watch (supply-checkout-6uw.5)", () => {
     expect(kms?.Condition).toEqual({ StringEquals: { "kms:ViaService": { "Fn::Join": ["", ["dynamodb.", { Ref: "AWS::Region" }, ".amazonaws.com"]] } } });
   });
 
-  it("alarms P1 on any OperatorAuditChanged, on the dashboard, and not on the watch's own errors (supply-checkout-7pe.1)", () => {
+  it("alarms P1 on any OperatorAuditChanged, and not on the watch's own errors (supply-checkout-7pe.1)", () => {
     const t = observability();
     const alarms = Object.values(t.findResources("AWS::CloudWatch::Alarm")).map((a) => a.Properties);
     const changed = alarms.find((a) => a.AlarmName === "supply-checkout-prod-p1-operator-audit-changed");
@@ -2968,8 +2794,6 @@ describe("operator audit watch (supply-checkout-6uw.5)", () => {
     expect(changed?.OKActions).toEqual(changed?.AlarmActions);
     // A batch that fails is retried; one that keeps failing ends in the dead-letter queue (Dropped), and the heartbeats stop (Silent)
     expect(alarms.find((a) => a.AlarmName === "supply-checkout-prod-p2-operator-audit-watch-failing")).toBeUndefined();
-    const dashboard = JSON.stringify(Object.values(t.findResources("AWS::CloudWatch::Dashboard"))[0]);
-    expect(dashboard).toMatch(/"OperatorAuditWatchChanged[0-9A-F]+","Arn"/);
     // Neither exists in the second region
     const west = Object.values(Template.fromStack(build().region(WEST).observability).findResources("AWS::CloudWatch::Alarm")).map((a) => String(a.Properties.AlarmName));
     expect(west.filter((n) => n.includes("operator-audit"))).toEqual([]);
@@ -3028,7 +2852,6 @@ describe("operator audit watch (supply-checkout-6uw.5)", () => {
     });
     expect(HEARTBEAT_SILENT_ALARM_MINUTES).toBeGreaterThanOrEqual(2 * HEARTBEAT_EVERY_MINUTES);
     expect(alarm?.AlarmActions[0].Ref).toMatch(/^AlarmTopicsP2/);
-    expect(JSON.stringify(Object.values(t.findResources("AWS::CloudWatch::Dashboard"))[0])).toMatch(/"OperatorAuditWatchSilent[0-9A-F]+","Arn"/);
   });
 });
 
@@ -3090,7 +2913,7 @@ describe("deletion records watch (supply-checkout-72d.16)", () => {
     });
   });
 
-  it("alarms P2 on any DeletionRecordRewrites in an alarm of its own, which no user can hold in ALARM, and P2 when the watch misses an event, both on the dashboard", () => {
+  it("alarms P2 on any DeletionRecordRewrites in an alarm of its own, which no user can hold in ALARM, and P2 when the watch misses an event, both", () => {
     const t = observability();
     const alarms = Object.values(t.findResources("AWS::CloudWatch::Alarm")).map((a) => a.Properties);
     const rewritten = alarms.find((a) => a.AlarmName === "supply-checkout-prod-p2-deletion-record-rewritten");
@@ -3126,9 +2949,6 @@ describe("deletion records watch (supply-checkout-72d.16)", () => {
     expect(stat("failed")?.Metric).toEqual({ Namespace: "AWS/Events", MetricName: "FailedInvocations", Dimensions: [{ Name: "RuleName", Value: { Ref: expect.stringMatching(/^DeletionRecordsWatchRule/) } }] });
     for (const id of ["dropped", "failed"]) expect(stat(id)?.Stat).toBe("Sum");
     expect(failing?.AlarmActions[0].Ref).toMatch(/^AlarmTopicsP2/);
-    const dashboard = JSON.stringify(Object.values(t.findResources("AWS::CloudWatch::Dashboard"))[0]);
-    expect(dashboard).toMatch(/"DeletionRecordsWatchRewritten[0-9A-F]+","Arn"/);
-    expect(dashboard).toMatch(/"DeletionRecordsWatchFailing[0-9A-F]+","Arn"/);
     const west = Object.values(Template.fromStack(build().region(WEST).observability).findResources("AWS::CloudWatch::Alarm")).map((a) => String(a.Properties.AlarmName));
     expect(west.filter((n) => n.includes("deletion-record"))).toEqual([]);
   });
@@ -3165,7 +2985,7 @@ describe("deletion records watch (supply-checkout-72d.16)", () => {
 });
 
 describe("profile photo downloads (supply-checkout-6uw.30)", () => {
-  it("alarms P2 on more than 5 GiB downloaded from photos/ in an hour, from the bucket's one request metrics filter, primary region only, on the dashboard", () => {
+  it("alarms P2 on more than 5 GiB downloaded from photos/ in an hour, from the bucket's one request metrics filter, primary region only,", () => {
     const t = observability();
     const alarm = Object.values(t.findResources("AWS::CloudWatch::Alarm")).map((a) => a.Properties).find((a) => a.AlarmName === "supply-checkout-prod-p2-photo-downloads-high");
     expect(alarm).toMatchObject({
@@ -3184,7 +3004,6 @@ describe("profile photo downloads (supply-checkout-6uw.30)", () => {
     expect(PHOTOS_DOWNLOAD_ALARM_BYTES).toBe(5 * 1024 ** 3);
     expect(alarm?.AlarmDescription).toContain("docs/observability.md, Profile photo downloads high");
     expect(alarm?.AlarmActions[0].Ref).toMatch(/^AlarmTopicsP2/);
-    expect(JSON.stringify(Object.values(t.findResources("AWS::CloudWatch::Dashboard"))[0])).toMatch(/"PhotosDownloadsHigh[0-9A-F]+","Arn"/);
     const west = Object.values(Template.fromStack(build().region(WEST).observability).findResources("AWS::CloudWatch::Alarm")).map((a) => String(a.Properties.AlarmName));
     expect(west.filter((n) => n.includes("photo"))).toEqual([]);
     // The filter it reads is the bucket's only request metrics configuration

@@ -32,9 +32,11 @@ export const ROUTER_FAILING_ABOVE = 4;
 export const OPS_DOWN_PERCENT = 10;
 
 /**
- * RUM events ingested in an hour above which "RUM events surge" (P2) alarms.
- * At $1 per 100,000 events that's $1 an hour. Honest traffic is far below it:
- * at most 200 events a session, and MVP traffic is a few hundred sessions a day.
+ * RUM events ingested in an hour that count as a surge: the base of the flood
+ * limit. The P2 "RUM events surge" alarm at this level was dropped for cost
+ * (supply-checkout-oxua); only the flood alarm remains. At $1 per 100,000
+ * events that's $1 an hour. Honest traffic is far below it: at most 200 events
+ * a session, and MVP traffic is a few hundred sessions a day.
  */
 export const RUM_EVENTS_SURGE_PER_HOUR = 100_000;
 /** RUM events ingested in an hour above which "RUM events flood" (P1) alarms: $10 an hour, $240 a day if it goes on. */
@@ -134,9 +136,8 @@ export interface WebAlarmsProps {
  *   distribution (ops.), its 5xx rate above OPS_DOWN_PERCENT from any number
  *   of requests, for its handful of operators; a broken ops router shows here
  *   too. P2 is enough: operators have the CLI.
- * - `rumSurge` (P2) and `rumFlood` (P1): the RUM app monitor's ingested
- *   events above RUM_EVENTS_SURGE_PER_HOUR and RUM_EVENTS_FLOOD_PER_HOUR in
- *   an hour (supply-checkout-3sv.7). The RUM client's limits bound honest
+ * - `rumFlood` (P1): the RUM app monitor's ingested events above
+ *   RUM_EVENTS_FLOOD_PER_HOUR in an hour (supply-checkout-3sv.7). The RUM client's limits bound honest
  *   browsers only; anyone with the identity pool's ID can send billed events.
  *
  * CloudFront's metrics are only in GLOBAL_SERVICES_REGION (and the app
@@ -149,7 +150,6 @@ export class WebAlarms extends Construct {
   readonly siteDown: Alarm;
   readonly routerFailing: Alarm;
   readonly opsDown: Alarm;
-  readonly rumSurge: Alarm;
   readonly rumFlood: Alarm;
   readonly alarms: Alarm[];
 
@@ -197,26 +197,21 @@ export class WebAlarms extends Construct {
       "Operators",
     );
     // Anyone can send the RUM app monitor events with the public identity pool, and each is billed (supply-checkout-3sv.7)
-    const rum = (alarmId: string, severity: Severity, title: string, threshold: number) => {
-      const a = new Alarm(this, alarmId, {
-        alarmName: `supply-checkout-${props.envName}-${severity.toLowerCase()}-${alarmId}`,
-        alarmDescription: [
-          `${severity} ${title} (CloudWatch RUM cost).`,
-          `The web app's RUM app monitor ingested more than ${threshold} events in an hour ($1 per 100,000): someone is probably sending events with the public identity pool's guest credentials.`,
-          "Runbook: docs/observability.md, When RUM events surge.",
-        ].join(" "),
-        metric: rumEvents(props.envName),
-        threshold,
-        comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
-        evaluationPeriods: 1,
-        datapointsToAlarm: 1,
-        treatMissingData: TreatMissingData.NOT_BREACHING,
-      });
-      props.topics.notify(a, severity);
-      return a;
-    };
-    this.rumSurge = rum("rum-events-surge", "P2", "RUM events surge", RUM_EVENTS_SURGE_PER_HOUR);
-    this.rumFlood = rum("rum-events-flood", "P1", "RUM events flood", RUM_EVENTS_FLOOD_PER_HOUR);
-    this.alarms = [this.siteDown, this.routerFailing, this.opsDown, this.rumSurge, this.rumFlood];
+    this.rumFlood = new Alarm(this, "rum-events-flood", {
+      alarmName: `supply-checkout-${props.envName}-p1-rum-events-flood`,
+      alarmDescription: [
+        "P1 RUM events flood (CloudWatch RUM cost).",
+        `The web app's RUM app monitor ingested more than ${RUM_EVENTS_FLOOD_PER_HOUR} events in an hour ($1 per 100,000): someone is probably sending events with the public identity pool's guest credentials.`,
+        "Runbook: docs/observability.md, When RUM events surge.",
+      ].join(" "),
+      metric: rumEvents(props.envName),
+      threshold: RUM_EVENTS_FLOOD_PER_HOUR,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      datapointsToAlarm: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    props.topics.notify(this.rumFlood, "P1");
+    this.alarms = [this.siteDown, this.routerFailing, this.opsDown, this.rumFlood];
   }
 }

@@ -10,7 +10,7 @@ import { DELETION_RECORD_RETENTION_DAYS } from "../../backend/src/deletions/name
 import { photosBucketName, photosHost } from "../../backend/src/photos/names.js";
 import { webBucketName } from "../lib/stacks/data-stack.js";
 import { DELETIONS_REPLICATION_RULE_ID, deletionsReplicationRoleName } from "../lib/deletions.js";
-import { MANAGED_RULE_GROUPS, OPS_CHANNEL, RATE_LIMIT_PER_5_MINUTES, RELEASE_CHANNELS, webOutputParameters } from "../lib/stacks/web-stack.js";
+import { OPS_CHANNEL, RELEASE_CHANNELS, webOutputParameters } from "../lib/stacks/web-stack.js";
 import { contentSecurityPolicy, cspDirectives } from "../lib/web/content-security-policy.js";
 import { opsContentSecurityPolicy, opsCspDirectives } from "../lib/web/ops-content-security-policy.js";
 import { RUM_SESSION_SAMPLE_RATE, RUM_TELEMETRIES, rumAppMonitorName } from "../lib/web/rum.js";
@@ -275,7 +275,6 @@ describe("web stack", () => {
           SslSupportMethod: "sni-only",
         },
         DefaultCacheBehavior: Match.objectLike({ ViewerProtocolPolicy: "redirect-to-https", Compress: true }),
-        WebACLId: { "Fn::GetAtt": ["WebAcl", "Arn"] },
         Logging: Match.objectLike({ Prefix: "cloudfront/web/" }),
       },
     });
@@ -341,22 +340,12 @@ describe("web stack", () => {
     });
   });
 
-  it("puts a rate limit and AWS managed rules in the CloudFront-scoped web ACL", () => {
+  it("has no AWS WAF web ACL and attaches none to either distribution (removed for cost, supply-checkout-oxua)", () => {
     const { web } = build();
-    const [acl] = Object.values(web.findResources("AWS::WAFv2::WebACL"));
-    expect(acl.Properties.Scope).toBe("CLOUDFRONT");
-    expect(acl.Properties.DefaultAction).toEqual({ Allow: {} });
-    const rules = acl.Properties.Rules;
-    expect(rules[0]).toMatchObject({
-      Name: "RateLimitPerIp",
-      Priority: 0,
-      Action: { Block: {} },
-      Statement: { RateBasedStatement: { Limit: RATE_LIMIT_PER_5_MINUTES, AggregateKeyType: "IP" } },
-    });
-    expect(rules.slice(1).map((r: { Statement: { ManagedRuleGroupStatement: { Name: string } } }) => r.Statement.ManagedRuleGroupStatement.Name)).toEqual([
-      ...MANAGED_RULE_GROUPS,
-    ]);
-    for (const rule of rules) expect(rule.VisibilityConfig.CloudWatchMetricsEnabled).toBe(true);
+    web.resourceCountIs("AWS::WAFv2::WebACL", 0);
+    for (const d of Object.values(web.findResources("AWS::CloudFront::Distribution"))) {
+      expect(d.Properties.DistributionConfig.WebACLId).toBeUndefined();
+    }
   });
 
   it("points A and AAAA alias records for the apex, www. and app. at the distribution", () => {
@@ -399,7 +388,6 @@ describe("operator page (ops., supply-checkout-gxlt)", () => {
     expect(config.Aliases).toEqual(["ops.supplycheckout.com"]);
     expect(JSON.stringify(config.ViewerCertificate.AcmCertificateArn).toLowerCase()).toContain("opswebcertificatearn");
     expect(config.ViewerCertificate).toMatchObject({ MinimumProtocolVersion: "TLSv1.2_2021", SslSupportMethod: "sni-only" });
-    expect(config.WebACLId).toEqual({ "Fn::GetAtt": ["WebAcl", "Arn"] });
     expect(config.Logging).toMatchObject({ Prefix: "cloudfront/ops/" });
     expect(config.HttpVersion).toBe("http2and3");
     web.hasParameter("*", { Type: "AWS::SSM::Parameter::Value<String>", Default: domainOutputParameters("prod").opsWebCertificateArn });

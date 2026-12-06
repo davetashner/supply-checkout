@@ -24,7 +24,6 @@ import { ARecord, AaaaRecord, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { Bucket } from "aws-cdk-lib/aws-s3";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
-import { CfnWebACL } from "aws-cdk-lib/aws-wafv2";
 import type { Construct } from "constructs";
 import type { DeploymentConfig } from "../config.js";
 import { domainOutputParameters, hostNames, importZone } from "../domain.js";
@@ -45,16 +44,6 @@ export const RELEASE_CHANNELS = ["app", "demo"] as const;
  * missing key is treated like "none" (503) until the first `publish-web.mjs publish --channel ops`.
  */
 export const OPS_CHANNEL = "ops";
-
-/** Requests per IP per 5 minutes before WAF blocks it. A page load is about 10. */
-export const RATE_LIMIT_PER_5_MINUTES = 2000;
-
-/** AWS managed rule groups on the web ACL, in priority order after the rate limit. */
-export const MANAGED_RULE_GROUPS = [
-  "AWSManagedRulesAmazonIpReputationList",
-  "AWSManagedRulesCommonRuleSet",
-  "AWSManagedRulesKnownBadInputsRuleSet",
-] as const;
 
 export const webOutputParameters = (envName: string) => {
   const prefix = `/supply-checkout/${envName}/web`;
@@ -124,10 +113,11 @@ function fillIn(file: string, source: string, fill: Record<string, string>): str
 }
 
 /**
- * The web app and the demo on CloudFront, with AWS WAF (supply-checkout-qk1).
+ * The web app and the demo on CloudFront. There is no AWS WAF web ACL: it cost
+ * about $9 a month and was removed 2026-12-06 (supply-checkout-oxua).
  *
  * The stack is in GLOBAL_SERVICES_REGION, which AWS requires for a CloudFront
- * web ACL; its certificate comes from the domain stack there. The releases
+ * certificate; its certificate comes from the domain stack there. The releases
  * bucket is in the primary region's data stack (stateful), imported by name.
  *
  * - One distribution for the apex, www. and app. A viewer-request CloudFront
@@ -139,8 +129,6 @@ function fillIn(file: string, source: string, fill: Record<string, string>): str
  *   the channel's key; the switch reaches every edge in seconds.
  * - Security headers on every response: CSP (web/content-security-policy.ts),
  *   HSTS, nosniff, frame DENY, a strict referrer policy and Permissions-Policy.
- * - WAF: a per-IP rate limit and AWS managed rules (IP reputation, common
- *   rule set, known bad inputs).
  * - CloudWatch RUM (web/rum.ts): the app's JavaScript errors and page
  *   performance, sent by the browser with a guest identity that may only
  *   call rum:PutRumEvents on the app monitor.
@@ -151,7 +139,7 @@ function fillIn(file: string, source: string, fill: Record<string, string>): str
  *   for ops. alone, its own origin, with its own router (web/ops-router.js, the
  *   "ops" channel, releases named ops-*), a strict CSP
  *   (web/ops-content-security-policy.ts), no caching anywhere, and the same
- *   bucket, WAF and logs. No customer app code is ever served there.
+ *   bucket and logs. No customer app code is ever served there.
  * - The bucket's origin failover to a second region is phase 2 (supply-checkout-d79).
  */
 export class WebStack extends SupplyCheckoutStack {
@@ -159,7 +147,6 @@ export class WebStack extends SupplyCheckoutStack {
   readonly opsDistribution: Distribution;
   readonly opsRouter: CloudFrontFunction;
   readonly liveVersions: KeyValueStore;
-  readonly webAcl: CfnWebACL;
   readonly rum: RealUserMonitoring;
   readonly publisher: WebPublisher;
 
@@ -236,33 +223,6 @@ export class WebStack extends SupplyCheckoutStack {
       },
     });
 
-    this.webAcl = new CfnWebACL(this, "WebAcl", {
-      name: `supply-checkout-${config.envName}-web`,
-      scope: "CLOUDFRONT",
-      defaultAction: { allow: {} },
-      visibilityConfig: {
-        cloudWatchMetricsEnabled: true,
-        metricName: `supply-checkout-${config.envName}-web`,
-        sampledRequestsEnabled: true,
-      },
-      rules: [
-        {
-          name: "RateLimitPerIp",
-          priority: 0,
-          action: { block: {} },
-          statement: { rateBasedStatement: { limit: RATE_LIMIT_PER_5_MINUTES, aggregateKeyType: "IP" } },
-          visibilityConfig: { cloudWatchMetricsEnabled: true, metricName: "RateLimitPerIp", sampledRequestsEnabled: true },
-        },
-        ...MANAGED_RULE_GROUPS.map((name, i) => ({
-          name,
-          priority: i + 1,
-          overrideAction: { none: {} },
-          statement: { managedRuleGroupStatement: { vendorName: "AWS", name } },
-          visibilityConfig: { cloudWatchMetricsEnabled: true, metricName: name, sampledRequestsEnabled: true },
-        })),
-      ],
-    });
-
     this.distribution = new Distribution(this, "Distribution", {
       comment: `Supply Checkout ${config.envName}: app, demo`,
       domainNames: [names.apex, names.www, names.app],
@@ -271,7 +231,6 @@ export class WebStack extends SupplyCheckoutStack {
       httpVersion: HttpVersion.HTTP2_AND_3,
       priceClass: PriceClass.PRICE_CLASS_100,
       enableIpv6: true,
-      webAclId: this.webAcl.attrArn,
       enableLogging: true,
       logBucket: logsBucket,
       logFilePrefix: "cloudfront/web/",
@@ -292,8 +251,12 @@ export class WebStack extends SupplyCheckoutStack {
       "The data stack's bucket policy grants CloudFront in this account read access.",
     );
     Validations.of(this.distribution).acknowledge({
+      id: "AwsSolutions-CFR2",
+      reason: "No WAF web ACL: it cost about $9 a month and was removed for cost (supply-checkout-oxua). The site is static files from S3 behind a router function, and the API (API Gateway) never had one.",
+    });
+    Validations.of(this.distribution).acknowledge({
       id: "AwsSolutions-CFR1",
-      reason: "No geo restriction: customers can travel, and WAF rate-limits abuse.",
+      reason: "No geo restriction: customers can travel.",
     });
 
     // The operator page: its own distribution and origin, ops.<env domain>
@@ -339,7 +302,6 @@ export class WebStack extends SupplyCheckoutStack {
       httpVersion: HttpVersion.HTTP2_AND_3,
       priceClass: PriceClass.PRICE_CLASS_100,
       enableIpv6: true,
-      webAclId: this.webAcl.attrArn,
       enableLogging: true,
       logBucket: logsBucket,
       logFilePrefix: "cloudfront/ops/",
@@ -355,8 +317,12 @@ export class WebStack extends SupplyCheckoutStack {
       },
     });
     Validations.of(this.opsDistribution).acknowledge({
+      id: "AwsSolutions-CFR2",
+      reason: "No WAF web ACL: it cost about $9 a month and was removed for cost (supply-checkout-oxua). The site is static files from S3 behind a router function, and the API (API Gateway) never had one.",
+    });
+    Validations.of(this.opsDistribution).acknowledge({
       id: "AwsSolutions-CFR1",
-      reason: "No geo restriction: operators can travel; sign-in needs password plus TOTP, and WAF rate-limits abuse.",
+      reason: "No geo restriction: operators can travel; sign-in needs password plus TOTP.",
     });
 
     this.publisher = new WebPublisher(this, "Publisher", {

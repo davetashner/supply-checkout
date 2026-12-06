@@ -15,7 +15,7 @@ import { DEFAULT_REGION } from "./publish-web.mjs";
 
 /**
  * Groups of stack kinds (the `component` of each stack in infra/lib/stacks).
- * web: CloudFront, WAF, the router and its live-version store, RUM and the web publisher role
+ * web: CloudFront, the router and its live-version store, RUM and the web publisher role
  * (`npm run deploy -- web`).
  * api: the API, live updates and alarms (`npm run deploy -- api`).
  * stateless: web and api, what the release pipeline deploys with one approval, before it
