@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.1](https://github.com/davetashner/supply-checkout/compare/v1.24.0...v1.24.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* let owners subscribe during the free trial ([#864](https://github.com/davetashner/supply-checkout/issues/864)) ([96f506d](https://github.com/davetashner/supply-checkout/commit/96f506d52b93a8b5f6941c6a8c130e5b2c261e7e))
+
 ## [1.24.0](https://github.com/davetashner/supply-checkout/compare/v1.23.1...v1.24.0) (2026-12-05)
 
 
