@@ -7,7 +7,7 @@ Read these before planning work:
 - `docs/infrastructure.md`: the CDK stacks, deploying, domain and email, sign-in, the data API, live updates, template snapshots
 - `docs/backend.md`: the Lambda code and the data-access module
 - `docs/web-app.md`: web hosting and publishing, and the web build's runtime on AWS
-- `docs/observability.md`: alarms, the dashboard and alarm recipients
+- `docs/observability.md`: alarms and alarm recipients
 - `docs/testing.md` and `docs/releases.md`: supported browsers, test suites, coverage, the real-device check
 - `docs/adr/`: architecture decisions (0010 is Accepted; the rest of 0002–0013 are still **Proposed** until bead `supply-checkout-y94` is done)
 - `docs/architecture/README.md`: the AWS design and diagrams

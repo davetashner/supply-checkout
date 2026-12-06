@@ -13,7 +13,6 @@ import { apiOutputParameters } from "./api-stack.js";
 import { auditOutputParameters, trailBucketName } from "./audit-stack.js";
 import { webOutputParameters } from "./web-stack.js";
 import { identityOutputParameters } from "../identity.js";
-import { OpsDashboard } from "../observability/dashboard.js";
 import { JourneyAlarms } from "../observability/journey-alarms.js";
 import { DeletionRecordsWatch } from "../observability/deletion-records-watch.js";
 import { photosDownloadAlarm } from "../observability/photos-alarm.js";
@@ -407,7 +406,6 @@ export const OPERATOR_SELF_SERVICE_EVENTS = ["AssociateSoftwareToken", "VerifySo
  *   (cost-alerts.ts, supply-checkout-jxq). Both services are account-wide,
  *   so they're in one stack, in the region Cost Explorer's API is in. P2
  *   when they're deleted or changed outside a deploy (supply-checkout-3sv.19).
- * - `dashboard`: primary region only, drawing every region's metrics.
  * - `checks`: primary region only, the scheduled checks that send the
  *   StuckImports and EmailQuotaUsedPercent gauges, and the closed-team purge
  *   with its "Deletion job not running" alarm (ops-checks.ts).
@@ -439,7 +437,6 @@ export const OPERATOR_SELF_SERVICE_EVENTS = ["AssociateSoftwareToken", "VerifySo
 export class ObservabilityStack extends SupplyCheckoutStack {
   readonly topics: AlarmTopics;
   readonly alarms: JourneyAlarms;
-  readonly dashboard?: OpsDashboard;
   readonly checks?: OpsChecks;
   readonly operatorChanges?: Rule[];
   readonly operatorAudit?: OperatorAuditWatch;
@@ -460,7 +457,7 @@ export class ObservabilityStack extends SupplyCheckoutStack {
     const table = tableName(config.envName);
     // The api stack deploys first and publishes its ID in this region
     const apiId = StringParameter.valueForStringParameter(this, apiOutputParameters(config.envName).apiId);
-    this.alarms = new JourneyAlarms(this, "JourneyAlarms", { envName: config.envName, region, primary: this.isPrimaryRegion, tableName: table, apiId, topics: this.topics });
+    this.alarms = new JourneyAlarms(this, "JourneyAlarms", { envName: config.envName, region, primary: this.isPrimaryRegion, apiId, topics: this.topics });
 
     // CloudFront publishes its metrics in GLOBAL_SERVICES_REGION only; the web stack deploys first and publishes these there
     const webIds = region === GLOBAL_SERVICES_REGION
@@ -538,14 +535,6 @@ export class ObservabilityStack extends SupplyCheckoutStack {
           conditions: { ArnEquals: { "aws:SourceArn": backupJobAlertRuleArn(config.envName) } },
         }),
       );
-      this.dashboard = new OpsDashboard(this, "Dashboard", {
-        envName: config.envName,
-        regions: config.regions,
-        tableName: table,
-        api: { region, apiId },
-        web: webIds,
-        alarms: [...this.alarms.alarms, ...(this.web?.alarms ?? []), this.operatorAudit.changed, this.operatorAudit.dropped, this.operatorAudit.silent, this.operatorGroup.changed, this.operatorGroup.silent, this.deletionRecords.rewritten, this.deletionRecords.failing, this.photoDownloads, ...(this.supportSmtp?.sends ? [this.supportSmtp.sends] : []), ...(this.supportSmtp?.dailySends ? [this.supportSmtp.dailySends] : [])],
-      });
     }
   }
 

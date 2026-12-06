@@ -118,5 +118,5 @@ An owner who subscribes before the date (Checkout, from the team bar) keeps the 
 ## Checking it after a deploy
 
 - **The job's role:** in CloudTrail, no `AccessDenied` for the `TeamLapseRole` after the first runs.
-- **Its gauge:** `LapseTeamsChecked` arrives hourly, on the dashboard row "teams the lapsed-team job checked".
+- **Its gauge:** `LapseTeamsChecked` arrives hourly (metrics console, namespace `SupplyCheckout`, by `Region`).
 - **Teams that will turn read-only at once:** before the first deploy of the access rules, list the app trials the rule will make read-only and comp the pilot teams first. In Logs Insights after the first run, `filter message = "Lapsed team warned of deletion"` lists every team warned. Each one will be deleted 7 days later unless it subscribes or is comped.

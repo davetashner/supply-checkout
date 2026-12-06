@@ -161,7 +161,7 @@ Acceptance: a change on one device shows on another within 2 seconds at p95 in s
 filter message = "Batch" | stats pct(lagMs, 95) as p95, count() by bin(1h)
 ```
 
-Subtract about 500 ms for the second-precision timestamp. The dashboard's "J4: live updates" graph shows `LiveUpdates` and `LiveUpdateFailures`.
+Subtract about 500 ms for the second-precision timestamp. `LiveUpdates` and `LiveUpdateFailures` are in the metrics console (namespace `SupplyCheckout`, by `Region`); the dashboard that graphed them was removed for cost (`supply-checkout-oxua`).
 
 **Reconnect after 5 minutes offline.** In staging, open the app on a phone, turn on airplane mode, have another device check out and return items and create a project for 5 minutes, turn airplane mode off, and check that within a few seconds the phone shows the same projects and counts as the other device, without a manual reload. The adapter's contract tests (a2b) cover the same with a mocked socket.
 

@@ -21,12 +21,11 @@ import {
   PURGE_EVERY_HOURS,
   PURGE_OVERDUE_AFTER_HOURS,
   PURGE_SILENT_ALARM_HOURS,
-  STRIPE_DELETION_RETRY_ALARM_HOURS,
   STRIPE_DELETION_STUCK_DAYS,
 } from "../../../backend/src/ops/names.js";
 import { realtimeResourceNames } from "../../../backend/src/realtime/channels.js";
 import type { AlarmTopics, Severity } from "./alarm-topics.js";
-import { apiGateway, business, dynamoDbSystemErrors, dynamoDbThrottles, FIVE_MINUTES, lambda } from "./metrics.js";
+import { apiGateway, business, FIVE_MINUTES, lambda } from "./metrics.js";
 
 /**
  * One alarm from docs/journeys.md, "Alarms for blocked journeys". Only alarms
@@ -77,8 +76,6 @@ export interface JourneyAlarmsProps {
   readonly region: string;
   /** Whether this is the primary region, which alone gets the primaryOnly alarms. */
   readonly primary: boolean;
-  /** The app table's name in this region (a global table has the same name in every region). */
-  readonly tableName: string;
   /** The HTTP API's ID in this region (the api stack publishes it to SSM). */
   readonly apiId: string;
   readonly topics: AlarmTopics;
@@ -93,13 +90,6 @@ export const INVITE_SURGE_PER_HOUR = 300;
  * calls, far above the pilot's use. Raise it with real traffic.
  */
 export const RECEIPT_READS_ALARM_PER_HOUR = 300;
-
-/**
- * Trial teams reaching 80% of their trial's receipts in an hour that "Receipt
- * trials near their limit" alarms at (supply-checkout-wxx). Provisional: one
- * or two a day is a healthy trial; several in an hour is likely a farm.
- */
-export const RECEIPT_TRIALS_NEAR_LIMIT_ALARM_PER_HOUR = 5;
 
 /**
  * The receipt model's spend in a day, in US dollars, that "Bedrock spend
@@ -136,17 +126,9 @@ export const NEEDS_ATTENTION_PERIODS = 8;
  */
 export const REPORT_RECEIVED_THRESHOLD = 0;
 
-/**
- * Closed teams set aside at once that "Many closed-team subscriptions set
- * aside" treats as an incident (P1): more than a one-off, most likely a Stripe
- * key or mode mismatch setting every closed team aside (supply-checkout-8jc.37).
- */
-export const SET_ASIDE_INCIDENT_AT = 5;
-
 /** Consecutive 5-minute periods of slow p95 latency before "API slow" alarms: more than 10 minutes. */
 export const API_SLOW_PERIODS = 3;
 
-const TEN_MINUTES = Duration.minutes(10);
 const FIFTEEN_MINUTES = Duration.minutes(15);
 /** Two of the hourly purge's runs, so every period holds at least one gauge reading. */
 const TWO_PURGE_RUNS = Duration.hours(2 * PURGE_EVERY_HOURS);
@@ -161,7 +143,7 @@ function percent(numerator: Metric, denominator: Metric, minimum: number, label:
   });
 }
 
-export function journeyAlarmSpecs(region: string, tableName: string, apiId: string, envName: string): JourneyAlarmSpec[] {
+export function journeyAlarmSpecs(region: string, apiId: string, envName: string): JourneyAlarmSpec[] {
   const realtime = realtimeResourceNames(envName);
   const email = emailResourceNames(envName);
   const billing = billingResourceNames(envName);
@@ -176,15 +158,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
       rule: "Lambda Errors above 1% of invocations for 5 minutes, across every function in the region, once there are at least 20 invocations. Per-function alarms come with the functions.",
       metric: percent(lambda("Errors", region), lambda("Invocations", region), 20, `Lambda error rate % (${region})`),
       threshold: 1,
-    },
-    {
-      id: "functions-throttled",
-      title: "Functions throttled",
-      journeys: "Every journey",
-      severity: "P2",
-      rule: "Any Lambda throttles for 5 minutes, across every function in the region.",
-      metric: lambda("Throttles", region),
-      threshold: 0,
     },
     {
       id: "api-errors",
@@ -204,24 +177,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
       metric: apiGateway("Latency", apiId, region, "p95", FIVE_MINUTES),
       threshold: 2000,
       periods: API_SLOW_PERIODS,
-    },
-    {
-      id: "database-errors",
-      title: "Database errors",
-      journeys: "Every journey",
-      severity: "P1",
-      rule: "Any DynamoDB SystemErrors on the app table for 5 minutes.",
-      metric: dynamoDbSystemErrors(tableName, region),
-      threshold: 0,
-    },
-    {
-      id: "database-throttled",
-      title: "Database throttled",
-      journeys: "Every journey",
-      severity: "P2",
-      rule: "Any read or write throttle events on the app table for 5 minutes.",
-      metric: dynamoDbThrottles(tableName, region),
-      threshold: 0,
     },
     {
       id: "needs-attention",
@@ -296,16 +251,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
         period: FIVE_MINUTES,
         label: `Post confirmation trigger errors and throttles (${region})`,
       }),
-      threshold: 0,
-      primaryOnly: true,
-    },
-    {
-      id: "welcome-email-function-failing",
-      title: "Welcome email function failing",
-      journeys: "J1",
-      severity: "P2",
-      rule: "Any Errors of the welcome email function in 15 minutes: a try that threw (also counted in WelcomeEmailFailures) or died, by a timeout or a crash, which counts nothing else. One that died after claiming the account's welcome record sent nothing, and Lambda's retry finds it claimed, so that account has no welcome until an operator gives the claim up and replays it (supply-checkout-6uw.25).",
-      metric: new Metric({ namespace: "AWS/Lambda", metricName: "Errors", dimensionsMap: { FunctionName: email.welcomeFunction }, statistic: "Sum", period: FIFTEEN_MINUTES, region }),
       threshold: 0,
       primaryOnly: true,
     },
@@ -417,20 +362,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
       threshold: 5,
     },
     {
-      id: "live-updates-failing",
-      title: "Live updates failing",
-      journeys: "J4",
-      severity: "P2",
-      rule: "LiveUpdateFailures above 1% of LiveUpdates over 10 minutes, once there are at least 20 events: the stream consumer can't publish to AppSync Events. Failed batches are retried; see Live updates dropped.",
-      metric: percent(
-        business(BusinessMetric.LiveUpdateFailures, region, TEN_MINUTES),
-        business(BusinessMetric.LiveUpdates, region, TEN_MINUTES),
-        20,
-        `Live update failure rate % (${region})`,
-      ),
-      threshold: 1,
-    },
-    {
       id: "live-updates-delayed",
       title: "Live updates delayed",
       journeys: "J4",
@@ -487,16 +418,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
       threshold: RECEIPT_READS_ALARM_PER_HOUR,
     },
     {
-      id: "receipt-trials-near-limit",
-      title: "Receipt trials near their limit",
-      journeys: "J5",
-      severity: "P2",
-      rule: `ReceiptTrialsNearLimit at ${RECEIPT_TRIALS_NEAR_LIMIT_ALARM_PER_HOUR} or more in an hour: that many trial teams' reads reached 80% of their trial's allowance at once, which suggests a farm of sign-ups using trials to reach the model. Paying teams near their month's limit (ReceiptPaidTeamsNearLimit) are on the dashboard only.`,
-      metric: business(BusinessMetric.ReceiptTrialsNearLimit, region, Duration.hours(1)),
-      // Above the threshold: at least RECEIPT_TRIALS_NEAR_LIMIT_ALARM_PER_HOUR
-      threshold: RECEIPT_TRIALS_NEAR_LIMIT_ALARM_PER_HOUR - 1,
-    },
-    {
       id: "bedrock-spend-high",
       title: "Bedrock spend high",
       journeys: "J5",
@@ -550,22 +471,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
       threshold: 0,
     },
     {
-      id: "billing-events-late",
-      title: "Billing events late",
-      journeys: "J7, J8",
-      severity: "P2",
-      rule: "The oldest message in the billing events queue is more than 5 minutes old: the worker is failing or behind, so a payment takes longer to show.",
-      metric: new Metric({
-        namespace: "AWS/SQS",
-        metricName: "ApproximateAgeOfOldestMessage",
-        dimensionsMap: { QueueName: billing.queue },
-        statistic: "Maximum",
-        period: FIVE_MINUTES,
-        region,
-      }),
-      threshold: 300,
-    },
-    {
       id: "seat-syncs-stuck",
       title: "Seat syncs stuck",
       journeys: "J7",
@@ -601,26 +506,6 @@ export function journeyAlarmSpecs(region: string, tableName: string, apiId: stri
       rule: `ClosedTeamsSetAside above 0 at its maximum over ${2 * PURGE_EVERY_HOURS} hours: closed teams whose subscription the hourly closed-team purge (primary region) won't end or retry for this closure, until a person deals with each one: it belongs to another Stripe customer (CustomerMismatch), Stripe doesn't have it (NotFound), or Stripe refused to end it with an error retrying won't change (PermanentError). The purge sends the gauge every run, so this stays on until each team is handled (stripeSetAsideFor removed), and logs "Closed team's subscription still set aside" with each team's ID and reason. A team set aside isn't purged until ${HELD_PURGE_GRACE_DAYS} days past its deletion date (Deletion overdue fires for it from a day past), and then it's purged with its subscription unresolved, so deal with each one before its deletion date. See docs/journeys.md.`,
       metric: business(BusinessMetric.ClosedTeamsSetAside, region, TWO_PURGE_RUNS, "Maximum"),
       threshold: 0,
-      primaryOnly: true,
-    },
-    {
-      id: "closed-team-subscriptions-set-aside-many",
-      title: "Many closed-team subscriptions set aside",
-      journeys: "J7, J11",
-      severity: "P1",
-      rule: `ClosedTeamsSetAside at ${SET_ASIDE_INCIDENT_AT} or more at its maximum over ${2 * PURGE_EVERY_HOURS} hours: that many closed teams set aside at once is most likely a Stripe key or mode mismatch (every closed team's subscription not found), or set-asides left uncleared; under a mismatch no closed team's subscription is ended and none of those teams is purged. Check the purge's Stripe key and mode first. See docs/journeys.md, "Closed-team subscription not found in Stripe".`,
-      metric: business(BusinessMetric.ClosedTeamsSetAside, region, TWO_PURGE_RUNS, "Maximum"),
-      threshold: SET_ASIDE_INCIDENT_AT - 1,
-      primaryOnly: true,
-    },
-    {
-      id: "stripe-customer-deletion-retrying",
-      title: "Stripe customer deletion retrying",
-      journeys: "J7, J11",
-      severity: "P2",
-      rule: `StripeCustomerDeletionOldestHours above ${STRIPE_DELETION_RETRY_ALARM_HOURS} at its maximum over ${2 * PURGE_EVERY_HOURS} hours: the hourly closed-team purge (primary region) deleted a closed team's data on schedule but couldn't delete its Stripe customer (Stripe down, a timeout, a rate limit, a key it couldn't read), queued the customer's deletion, and has retried it every hour for a day without Stripe deleting it. The customer's name, email, address and cards are still in Stripe, and any subscription on it may still bill. The log lines "Stripe customer deletion queued" and "Queued Stripe customer deletion failed" have the team and customer IDs and Stripe's error type and status; the team's deletion record keeps the Stripe IDs. Check Stripe's status and the purge's Stripe key; the purge clears it on its own once Stripe deletes the customer. See docs/journeys.md.`,
-      metric: business(BusinessMetric.StripeCustomerDeletionOldestHours, region, TWO_PURGE_RUNS, "Maximum"),
-      threshold: STRIPE_DELETION_RETRY_ALARM_HOURS,
       primaryOnly: true,
     },
     {
@@ -669,7 +554,7 @@ export class JourneyAlarms extends Construct {
 
   constructor(scope: Construct, id: string, props: JourneyAlarmsProps) {
     super(scope, id);
-    for (const spec of journeyAlarmSpecs(props.region, props.tableName, props.apiId, props.envName)) {
+    for (const spec of journeyAlarmSpecs(props.region, props.apiId, props.envName)) {
       if (spec.primaryOnly && !props.primary) continue;
       const alarm = new Alarm(this, spec.id, {
         alarmName: `supply-checkout-${props.envName}-${spec.severity.toLowerCase()}-${spec.id}`,

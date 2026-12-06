@@ -9,9 +9,9 @@ The design below is partly built. This table says which parts are on `main` toda
 | Component | Status | Where |
 | --- | --- | --- |
 | DynamoDB table, team-scoped data access, Stripe-link and webhook-idempotency helpers | Built | PRs #24, #26 |
-| Alarm topics, journey alarms, dashboard, structured logging | Built | PR #30 |
+| Alarm topics, journey alarms, structured logging (the dashboard was removed 2026-12-06) | Built | PR #30 |
 | Route 53 zone, ACM certificates, SES domain identity | Built | PR #33 |
-| Web hosting: S3, CloudFront, WAF, versioned releases (serves the demo today) | Built | PR #35 |
+| Web hosting: S3, CloudFront, versioned releases (serves the demo today) | Built | PR #35 |
 | Cognito user pool, `auth.` domain, web app client | Built | PR #36 |
 | HTTP API with JWT authorizer, data Lambda for products and projects, sign-in session routes | Built | PR #37 |
 | Onboarding: `GET /me`, create a team, accept an invite | Built | PR #40 |
@@ -68,7 +68,7 @@ The MVP runs in us-east-1 only. The stacks are region-ready, and us-west-2 is ad
 flowchart TB
   user([Browser or mobile app])
   r53{{Route 53<br/>MVP: health check<br/>phase 2: latency routing + failover}}
-  cf[CloudFront<br/>+ AWS WAF]
+  cf[CloudFront]
 
   user -->|app.domain| cf
   user -->|api.domain, realtime.domain| r53
@@ -124,11 +124,11 @@ flowchart TB
   class s3w,apiw,lamw,evtw,streamw,ddbw,brw,sqsw later
 ```
 
-Not drawn: KMS keys, Secrets Manager (Stripe keys), SES, CloudWatch alarms and dashboards, AWS Backup (daily, copied to a separate account; see [Backups and restores](../backups.md)). In the MVP they're in us-east-1. Phase 2 adds a KMS key, replica secrets, SES, and alarms and dashboards in us-west-2.
+Not drawn: KMS keys, Secrets Manager (Stripe keys), SES, CloudWatch alarms, AWS Backup (daily, copied to a separate account; see [Backups and restores](../backups.md)). In the MVP they're in us-east-1. Phase 2 adds a KMS key, replica secrets, SES, and alarms in us-west-2.
 
 **Names.** Prod serves `supplycheckout.com` from the Route 53 zone the domain is delegated to; staging and dev serve `<env>.supplycheckout.com` from zones in their own accounts, delegated from prod's. The apex serves the demo at `/demo/` and redirects everything else to `app.` (until the landing page), `www.` redirects to the apex, `app.` serves the web app, `auth.` Cognito, `realtime.` AppSync Events and `api.` the HTTP API. The certificates for CloudFront, Cognito and AppSync are in us-east-1 (AWS requires it); `api.` has one in each region. SES signs with DKIM and uses `mail.` as its MAIL FROM domain, so both SPF and DKIM align for DMARC. See the README's "Domain and email" section.
 
-**Web releases.** One CloudFront distribution serves the apex (the demo at `/demo/`, and a redirect to `app.` elsewhere), `www.` (a redirect to the apex) and `app.` from one S3 bucket in us-east-1, behind AWS WAF (a per-IP rate limit and AWS managed rules). Each build is uploaded once to `releases/<version>/`. A CloudFront Function reads the live version of the host's channel (`demo` or `app`) from a CloudFront KeyValueStore and rewrites the path into that release, so a release or rollback is one key write that takes effect within seconds. See the README's "Web hosting and releases" section.
+**Web releases.** One CloudFront distribution serves the apex (the demo at `/demo/`, and a redirect to `app.` elsewhere), `www.` (a redirect to the apex) and `app.` from one S3 bucket in us-east-1. There is no WAF (removed 2026-12-06 for cost, `supply-checkout-oxua`). Each build is uploaded once to `releases/<version>/`. A CloudFront Function reads the live version of the host's channel (`demo` or `app`) from a CloudFront KeyValueStore and rewrites the path into that release, so a release or rollback is one key write that takes effect within seconds. See the README's "Web hosting and releases" section.
 
 ## 3. Reading a receipt
 

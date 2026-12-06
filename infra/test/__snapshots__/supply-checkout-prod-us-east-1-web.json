@@ -348,117 +348,6 @@
         }
       }
     },
-    "WebAcl": {
-      "Type": "AWS::WAFv2::WebACL",
-      "Properties": {
-        "DefaultAction": {
-          "Allow": {}
-        },
-        "Name": "supply-checkout-prod-web",
-        "Rules": [
-          {
-            "Action": {
-              "Block": {}
-            },
-            "Name": "RateLimitPerIp",
-            "Priority": 0,
-            "Statement": {
-              "RateBasedStatement": {
-                "AggregateKeyType": "IP",
-                "Limit": 2000
-              }
-            },
-            "VisibilityConfig": {
-              "CloudWatchMetricsEnabled": true,
-              "MetricName": "RateLimitPerIp",
-              "SampledRequestsEnabled": true
-            }
-          },
-          {
-            "Name": "AWSManagedRulesAmazonIpReputationList",
-            "OverrideAction": {
-              "None": {}
-            },
-            "Priority": 1,
-            "Statement": {
-              "ManagedRuleGroupStatement": {
-                "Name": "AWSManagedRulesAmazonIpReputationList",
-                "VendorName": "AWS"
-              }
-            },
-            "VisibilityConfig": {
-              "CloudWatchMetricsEnabled": true,
-              "MetricName": "AWSManagedRulesAmazonIpReputationList",
-              "SampledRequestsEnabled": true
-            }
-          },
-          {
-            "Name": "AWSManagedRulesCommonRuleSet",
-            "OverrideAction": {
-              "None": {}
-            },
-            "Priority": 2,
-            "Statement": {
-              "ManagedRuleGroupStatement": {
-                "Name": "AWSManagedRulesCommonRuleSet",
-                "VendorName": "AWS"
-              }
-            },
-            "VisibilityConfig": {
-              "CloudWatchMetricsEnabled": true,
-              "MetricName": "AWSManagedRulesCommonRuleSet",
-              "SampledRequestsEnabled": true
-            }
-          },
-          {
-            "Name": "AWSManagedRulesKnownBadInputsRuleSet",
-            "OverrideAction": {
-              "None": {}
-            },
-            "Priority": 3,
-            "Statement": {
-              "ManagedRuleGroupStatement": {
-                "Name": "AWSManagedRulesKnownBadInputsRuleSet",
-                "VendorName": "AWS"
-              }
-            },
-            "VisibilityConfig": {
-              "CloudWatchMetricsEnabled": true,
-              "MetricName": "AWSManagedRulesKnownBadInputsRuleSet",
-              "SampledRequestsEnabled": true
-            }
-          }
-        ],
-        "Scope": "CLOUDFRONT",
-        "Tags": [
-          {
-            "Key": "app",
-            "Value": "supply-checkout"
-          },
-          {
-            "Key": "component",
-            "Value": "web"
-          },
-          {
-            "Key": "env",
-            "Value": "prod"
-          },
-          {
-            "Key": "layer",
-            "Value": "stateless"
-          },
-          {
-            "Key": "managed-by",
-            "Value": "cdk"
-          }
-        ],
-        "VisibilityConfig": {
-          "CloudWatchMetricsEnabled": true,
-          "MetricName": "supply-checkout-prod-web",
-          "SampledRequestsEnabled": true
-        }
-      }
-    },
     "DistributionOrigin1S3OriginAccessControlEB606076": {
       "Type": "AWS::CloudFront::OriginAccessControl",
       "Properties": {
@@ -555,12 +444,6 @@
             },
             "MinimumProtocolVersion": "TLSv1.2_2021",
             "SslSupportMethod": "sni-only"
-          },
-          "WebACLId": {
-            "Fn::GetAtt": [
-              "WebAcl",
-              "Arn"
-            ]
           }
         },
         "Tags": [
@@ -799,12 +682,6 @@
             },
             "MinimumProtocolVersion": "TLSv1.2_2021",
             "SslSupportMethod": "sni-only"
-          },
-          "WebACLId": {
-            "Fn::GetAtt": [
-              "WebAcl",
-              "Arn"
-            ]
           }
         },
         "Tags": [
